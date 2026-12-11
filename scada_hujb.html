@@ -1,0 +1,580 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SCADA Energia 220/380V — Hospital Universitário Júlio Bandeira (HUJB)</title>
+    <script src="https://cdn.jsdelivr.net/npm/apexcharts"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+    <style>
+        :root {
+            --bg-dark: #070b14;
+            --bg-panel: #0f172a;
+            --bg-card: #131c31;
+            --border: #1e293b;
+            --text-main: #f8fafc;
+            --text-muted: #94a3b8;
+            --fase-a: #38bdf8;
+            --fase-b: #facc15;
+            --fase-c: #f43f5e;
+            --verde: #10b981;
+            --roxo: #a855f7;
+        }
+
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', system-ui, sans-serif; }
+        body { background: var(--bg-dark); color: var(--text-main); display: flex; min-height: 100vh; }
+
+        aside {
+            width: 260px; background: var(--bg-panel); border-right: 1px solid var(--border);
+            padding: 22px 16px; display: flex; flex-direction: column; justify-content: space-between;
+            position: sticky; top: 0; height: 100vh;
+        }
+        .brand { border-bottom: 1px solid var(--border); padding-bottom: 18px; margin-bottom: 20px; }
+        .brand h1 { font-size: 1.15rem; color: var(--fase-a); letter-spacing: 0.5px; }
+        .brand span { font-size: 0.78rem; color: var(--text-muted); display: block; margin-top: 4px; }
+
+        .nav-item {
+            width: 100%; background: transparent; border: none; color: var(--text-muted);
+            padding: 12px 14px; border-radius: 8px; text-align: left; font-size: 0.92rem;
+            font-weight: 600; cursor: pointer; margin-bottom: 6px; transition: 0.2s;
+            display: flex; align-items: center; gap: 10px;
+        }
+        .nav-item:hover { background: rgba(56, 189, 248, 0.08); color: #fff; }
+        .nav-item.active { background: linear-gradient(90deg, rgba(56,189,248,0.2), rgba(56,189,248,0.05)); color: var(--fase-a); border-left: 3px solid var(--fase-a); }
+
+        main { flex: 1; padding: 20px 26px; overflow-x: hidden; }
+        header {
+            display: flex; justify-content: space-between; align-items: center;
+            background: var(--bg-card); padding: 14px 22px; border-radius: 12px;
+            border: 1px solid var(--border); margin-bottom: 18px;
+        }
+        .status-pill {
+            padding: 6px 14px; border-radius: 20px; font-size: 0.8rem; font-weight: 700;
+            background: rgba(244,63,94,0.15); color: var(--fase-c); border: 1px solid var(--fase-c);
+        }
+        .status-pill.online { background: rgba(16,185,129,0.15); color: var(--verde); border-color: var(--verde); }
+
+        #barra-alarmes { margin-bottom: 18px; display: flex; flex-direction: column; gap: 8px; }
+        .alerta-box {
+            padding: 10px 16px; border-radius: 8px; font-size: 0.85rem; font-weight: 600;
+            background: rgba(244,63,94,0.15); border-left: 4px solid var(--fase-c); color: #fecdd3;
+        }
+
+        .view { display: none; }
+        .view.active { display: block; animation: fade 0.25s ease; }
+        @keyframes fade { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+
+        .grid-main { display: grid; grid-template-columns: 1.15fr 1fr; gap: 18px; }
+        .grid-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 18px; margin-bottom: 18px; }
+        .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+        .grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
+
+        .card { background: var(--bg-card); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
+        .card-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+        .card-title { font-size: 0.82rem; text-transform: uppercase; letter-spacing: 0.8px; color: var(--text-muted); font-weight: 700; }
+
+        .kpi-val { font-size: 1.85rem; font-weight: 800; font-variant-numeric: tabular-nums; margin: 4px 0; }
+        .kpi-sub { font-size: 0.75rem; color: var(--text-muted); }
+
+        table { width: 100%; border-collapse: collapse; font-size: 0.82rem; margin-top: 8px; }
+        th { color: var(--text-muted); font-weight: 600; text-align: right; padding: 6px 8px; border-bottom: 1px solid var(--border); }
+        td { text-align: right; padding: 6px 8px; border-bottom: 1px solid rgba(30,41,59,0.5); font-variant-numeric: tabular-nums; }
+        th:first-child, td:first-child { text-align: left; }
+        .legenda-cor { display: inline-block; width: 10px; height: 3px; margin-right: 6px; vertical-align: middle; }
+
+        .tab-mini {
+            background: var(--bg-dark); border: 1px solid var(--border); color: var(--text-muted);
+            padding: 4px 10px; border-radius: 6px; font-size: 0.75rem; font-weight: 600; cursor: pointer;
+        }
+        .tab-mini.active { background: var(--fase-a); color: #070b14; border-color: var(--fase-a); }
+
+        .filtros-bar {
+            display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end;
+            background: var(--bg-card); padding: 16px; border-radius: 12px; border: 1px solid var(--border); margin-bottom: 18px;
+        }
+        .campo { display: flex; flex-direction: column; gap: 5px; }
+        .campo label { font-size: 0.78rem; color: var(--text-muted); }
+        input[type="datetime-local"] {
+            background: var(--bg-dark); border: 1px solid var(--border); color: #fff;
+            padding: 8px 12px; border-radius: 6px; font-size: 0.85rem;
+        }
+        .btn { padding: 9px 16px; border: none; border-radius: 6px; font-weight: 700; font-size: 0.85rem; cursor: pointer; transition: 0.2s; }
+        .btn-blue { background: var(--fase-a); color: #070b14; }
+        .btn-green { background: var(--verde); color: #070b14; }
+        .btn-red { background: var(--fase-c); color: #fff; }
+        .btn:hover { filter: brightness(1.1); }
+    </style>
+</head>
+<body>
+
+    <aside>
+        <div>
+            <div class="brand">
+                <h1>🏥 HUJB — SCADA</h1>
+                <span>Rede Trifásica 220V / 380V<br>Multimedidor Sfere 720</span>
+            </div>
+            <button class="nav-item active" onclick="navegar('v-realtime', this)">⚡ Tempo Real (Painel)</button>
+            <button class="nav-item" onclick="navegar('v-tecnico', this)">📈 Análise Técnica & THD</button>
+            <button class="nav-item" onclick="navegar('v-energia', this)">🔋 Consumo & Relatórios</button>
+        </div>
+        <div style="font-size: 0.75rem; color: var(--text-muted); border-top: 1px solid var(--border); padding-top: 14px;">
+            <strong>Hospital Univ. Júlio Bandeira</strong><br>
+            Sistema: 3F + N (220/380V)<br>
+            Protocolo: Modbus TCP/IP
+        </div>
+    </aside>
+
+    <main id="relatorio-container">
+        <header>
+            <div>
+                <h2 id="page-heading">Monitoramento em Tempo Real (220V / 380V)</h2>
+                <small id="last-update" style="color: var(--text-muted);">Aguardando comunicação com servidor Python...</small>
+            </div>
+            <div id="conn-status" class="status-pill">OFFLINE</div>
+        </header>
+
+        <div id="barra-alarmes"></div>
+
+        <!-- PÁGINA 1: TEMPO REAL -->
+        <section id="v-realtime" class="view active">
+            <div class="grid-main">
+                <!-- Coluna Esquerda: Gauges 220V + Gauges 380V + Correntes + Potências -->
+                <div style="display: flex; flex-direction: column; gap: 16px;">
+                    <div class="card">
+                        <div class="card-header">
+                            <span class="card-title">Tensões Fase-Neutro (Nominal 220V)</span>
+                            <span class="kpi-sub">Bloco 0x0000 – 0x0004</span>
+                        </div>
+                        <div class="grid-3">
+                            <div id="gauge-v1"></div>
+                            <div id="gauge-v2"></div>
+                            <div id="gauge-v3"></div>
+                        </div>
+                    </div>
+
+                    <div class="card">
+                        <div class="card-header">
+                            <span class="card-title">Tensões Fase-Fase / Linha (Nominal 380V)</span>
+                            <span class="kpi-sub">Bloco 0x0006 – 0x000A</span>
+                        </div>
+                        <div class="grid-3">
+                            <div id="gauge-v12"></div>
+                            <div id="gauge-v23"></div>
+                            <div id="gauge-v31"></div>
+                        </div>
+                    </div>
+
+                    <div class="card">
+                        <div class="card-header"><span class="card-title">Correntes por Fase [A]</span></div>
+                        <div class="grid-4">
+                            <div id="arc-i1"></div>
+                            <div id="arc-i2"></div>
+                            <div id="arc-i3"></div>
+                            <div style="display:flex; flex-direction:column; justify-content:center; align-items:center; background:rgba(16,185,129,0.06); border-radius:8px; padding:10px;">
+                                <span class="kpi-sub">SOMA CORRENTES</span>
+                                <span id="kpi-isum" style="font-size:1.4rem; font-weight:800; color:var(--verde); margin-top:4px;">0.0 A</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="card">
+                        <div class="card-header"><span class="card-title">Potência Ativa Instantânea [kW]</span></div>
+                        <div class="grid-4">
+                            <div><span class="kpi-sub" style="color:var(--fase-a)">FASE A</span><div id="kpi-p1" class="kpi-val">0.00</div></div>
+                            <div><span class="kpi-sub" style="color:var(--fase-b)">FASE B</span><div id="kpi-p2" class="kpi-val">0.00</div></div>
+                            <div><span class="kpi-sub" style="color:var(--fase-c)">FASE C</span><div id="kpi-p3" class="kpi-val">0.00</div></div>
+                            <div><span class="kpi-sub" style="color:var(--verde)">TOTAL</span><div id="kpi-psum" class="kpi-val" style="color:var(--verde)">0.00</div></div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Coluna Direita: Gráficos com Tabela Mín/Atual/Máx -->
+                <div style="display: flex; flex-direction: column; gap: 16px;">
+                    <div class="card">
+                        <div class="card-header">
+                            <span class="card-title">Tendência de Tensão [V]</span>
+                            <div style="display:flex; gap:6px;">
+                                <button id="btn-modo-fn" class="tab-mini active" onclick="mudarModoTensao('FN')">220V (F-N)</button>
+                                <button id="btn-modo-ff" class="tab-mini" onclick="mudarModoTensao('FF')">380V (F-F)</button>
+                            </div>
+                        </div>
+                        <div id="chart-v"></div>
+                        <table>
+                            <thead><tr><th>Grandeza</th><th>Mín Hoje</th><th>Atual</th><th>Máx Hoje</th></tr></thead>
+                            <tbody id="stats-v"></tbody>
+                        </table>
+                    </div>
+
+                    <div class="card">
+                        <div class="card-header"><span class="card-title">Tendência de Corrente [A]</span></div>
+                        <div id="chart-i"></div>
+                        <table>
+                            <thead><tr><th>Grandeza</th><th>Mín Hoje</th><th>Atual</th><th>Máx Hoje</th></tr></thead>
+                            <tbody id="stats-i"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- PÁGINA 2: ANÁLISE TÉCNICA & QUALIDADE DE ENERGIA (THD) -->
+        <section id="v-tecnico" class="view">
+            <div class="grid-4" style="margin-bottom: 18px;">
+                <div class="card">
+                    <span class="card-title">Potência Reativa Total</span>
+                    <div id="kpi-qsum" class="kpi-val" style="color:var(--fase-b)">0.00 kvar</div>
+                    <span class="kpi-sub">Bloco 0x0020</span>
+                </div>
+                <div class="card">
+                    <span class="card-title">Potência Aparente Total</span>
+                    <div id="kpi-ssum" class="kpi-val" style="color:var(--fase-a)">0.00 kVA</div>
+                    <span class="kpi-sub">Bloco 0x0028</span>
+                </div>
+                <div class="card">
+                    <span class="card-title">Fator de Potência Total</span>
+                    <div id="kpi-pfsum" class="kpi-val" style="color:var(--verde)">0.000</div>
+                    <span class="kpi-sub" id="pf-fases">A: -- | B: -- | C: --</span>
+                </div>
+                <div class="card">
+                    <span class="card-title">Frequência da Rede</span>
+                    <div id="kpi-freq" class="kpi-val" style="color:var(--roxo)">60.00 Hz</div>
+                    <span class="kpi-sub">Bloco 0x0032</span>
+                </div>
+            </div>
+
+            <div class="grid-2">
+                <div class="card">
+                    <div class="card-header"><span class="card-title">Potência Ativa (kW) vs Reativa (kvar) vs Aparente (kVA)</span></div>
+                    <div id="chart-pot"></div>
+                </div>
+                <div class="card">
+                    <div class="card-header"><span class="card-title">Qualidade de Energia — Distorção Harmônica Total (THD %)</span></div>
+                    <div class="grid-2" style="margin-top: 15px;">
+                        <div>
+                            <h4 style="color:var(--fase-a); font-size:0.85rem; margin-bottom:10px;">THD Tensão (THDV)</h4>
+                            <p style="margin-bottom:6px;">Fase A: <strong id="thdv1">0.0%</strong></p>
+                            <p style="margin-bottom:6px;">Fase B: <strong id="thdv2">0.0%</strong></p>
+                            <p>Fase C: <strong id="thdv3">0.0%</strong></p>
+                        </div>
+                        <div>
+                            <h4 style="color:var(--fase-b); font-size:0.85rem; margin-bottom:10px;">THD Corrente (THDI)</h4>
+                            <p style="margin-bottom:6px;">Fase A: <strong id="thdi1">0.0%</strong></p>
+                            <p style="margin-bottom:6px;">Fase B: <strong id="thdi2">0.0%</strong></p>
+                            <p>Fase C: <strong id="thdi3">0.0%</strong></p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- PÁGINA 3: ENERGIA ACUMULADA & EXPORTAÇÃO CSV / PDF -->
+        <section id="v-energia" class="view">
+            <div class="grid-4" style="margin-bottom: 18px;">
+                <div class="card">
+                    <span class="card-title">Energia Ativa Consumida (EP+)</span>
+                    <div id="kpi-ep-imp" class="kpi-val" style="color:var(--fase-a)">0.00 kWh</div>
+                    <span class="kpi-sub">Registrador 0x0100</span>
+                </div>
+                <div class="card">
+                    <span class="card-title">Energia Ativa Gerada (EP-)</span>
+                    <div id="kpi-ep-exp" class="kpi-val" style="color:var(--verde)">0.00 kWh</div>
+                    <span class="kpi-sub">Usina / Gerador</span>
+                </div>
+                <div class="card">
+                    <span class="card-title">Reativa Indutiva (EQ+)</span>
+                    <div id="kpi-eq-imp" class="kpi-val" style="color:var(--fase-b)">0.00 kvarh</div>
+                    <span class="kpi-sub">Consumo Reativo</span>
+                </div>
+                <div class="card">
+                    <span class="card-title">Reativa Capacitiva (EQ-)</span>
+                    <div id="kpi-eq-exp" class="kpi-val" style="color:var(--roxo)">0.00 kvarh</div>
+                    <span class="kpi-sub">Injeção Reativa</span>
+                </div>
+            </div>
+
+            <div class="filtros-bar">
+                <div class="campo">
+                    <label>Data/Hora Inicial</label>
+                    <input type="datetime-local" id="dt-ini">
+                </div>
+                <div class="campo">
+                    <label>Data/Hora Final</label>
+                    <input type="datetime-local" id="dt-fim">
+                </div>
+                <button class="btn btn-blue" onclick="carregarHistorico()">🔍 Consultar Período</button>
+                <button class="btn btn-green" onclick="baixarCSV()">📥 Exportar CSV (Excel)</button>
+                <button class="btn btn-red" onclick="baixarPDF()">📄 Gerar Relatório PDF</button>
+            </div>
+
+            <div class="card">
+                <div class="card-header"><span class="card-title">Registros Históricos Armazenados (SQLite Local)</span></div>
+                <div style="max-height: 380px; overflow-y: auto;">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Data/Hora</th>
+                                <th>V1 / V2 / V3 (F-N)</th>
+                                <th>V12 / V23 / V31 (F-F)</th>
+                                <th>I1 / I2 / I3 (A)</th>
+                                <th>P Total (kW)</th><th>Q Total (kvar)</th><th>FP</th><th>EP+ (kWh)</th>
+                            </tr>
+                        </thead>
+                        <tbody id="tbody-hist">
+                            <tr><td colspan="8" style="text-align:center; padding:20px; color:var(--text-muted);">Clique em "Consultar Período" para listar os registros gravados.</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <script>
+        const API_URL = "http://localhost:5000";
+        let registrosFiltrados = [];
+        let modoTensaoGrafico = 'FN'; // 'FN' (220V) ou 'FF' (380V)
+        const bufferGraficos = { v1: [], v2: [], v3: [], v12: [], v23: [], v31: [], i1: [], i2: [], i3: [], psum: [], qsum: [], ssum: [] };
+
+        function navegar(id, btn) {
+            document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+            document.querySelectorAll('.nav-item').forEach(b => b.classList.remove('active'));
+            document.getElementById(id).classList.add('active');
+            btn.classList.add('active');
+            document.getElementById('page-heading').innerText = btn.innerText.replace(/^[^\s]+\s/, '');
+        }
+
+        function mudarModoTensao(modo) {
+            modoTensaoGrafico = modo;
+            document.getElementById('btn-modo-fn').classList.toggle('active', modo === 'FN');
+            document.getElementById('btn-modo-ff').classList.toggle('active', modo === 'FF');
+            atualizarGraficoTensao();
+        }
+
+        function criarGauge(selector, label, cor, maxEscala, un) {
+            const chart = new ApexCharts(document.querySelector(selector), {
+                series: [0],
+                chart: { type: 'radialBar', height: 150, sparkline: { enabled: true } },
+                plotOptions: {
+                    radialBar: {
+                        startAngle: -135, endAngle: 135,
+                        hollow: { size: '64%' },
+                        track: { background: '#1e293b' },
+                        dataLabels: {
+                            name: { show: true, color: '#94a3b8', fontSize: '11px', offsetY: -10 },
+                            value: {
+                                color: '#f8fafc', fontSize: '16px', fontWeight: 800, offsetY: 6,
+                                formatter: (pct) => ((pct * maxEscala) / 100).toFixed(1) + ' ' + un
+                            }
+                        }
+                    }
+                },
+                fill: { colors: [cor] },
+                labels: [label]
+            });
+            chart.render();
+            return chart;
+        }
+
+        // Gauges Fase-Neutro (Escala 250V)
+        const gV1 = criarGauge('#gauge-v1', 'FASE A (V1)', '#38bdf8', 250, 'V');
+        const gV2 = criarGauge('#gauge-v2', 'FASE B (V2)', '#facc15', 250, 'V');
+        const gV3 = criarGauge('#gauge-v3', 'FASE C (V3)', '#f43f5e', 250, 'V');
+
+        // Gauges Fase-Fase (Escala 420V)
+        const gV12 = criarGauge('#gauge-v12', 'LINHA AB (V12)', '#38bdf8', 420, 'V');
+        const gV23 = criarGauge('#gauge-v23', 'LINHA BC (V23)', '#facc15', 420, 'V');
+        const gV31 = criarGauge('#gauge-v31', 'LINHA CA (V31)', '#f43f5e', 420, 'V');
+
+        // Gauges Corrente (Escala 100A)
+        const aI1 = criarGauge('#arc-i1', 'FASE A', '#38bdf8', 100, 'A');
+        const aI2 = criarGauge('#arc-i2', 'FASE B', '#facc15', 100, 'A');
+        const aI3 = criarGauge('#arc-i3', 'FASE C', '#f43f5e', 100, 'A');
+
+        function criarLinha(selector, nomes, cores) {
+            const chart = new ApexCharts(document.querySelector(selector), {
+                series: nomes.map(n => ({ name: n, data: [] })),
+                chart: { type: 'line', height: 195, background: 'transparent', animations: { enabled: false }, toolbar: { show: false } },
+                colors: cores,
+                stroke: { width: 2, curve: 'smooth' },
+                theme: { mode: 'dark' },
+                grid: { borderColor: '#1e293b' },
+                xaxis: { labels: { show: false } },
+                yaxis: { labels: { style: { colors: '#94a3b8' } } },
+                legend: { show: false }
+            });
+            chart.render();
+            return chart;
+        }
+
+        const chartV = criarLinha('#chart-v', ['L1', 'L2', 'L3'], ['#38bdf8', '#facc15', '#f43f5e']);
+        const chartI = criarLinha('#chart-i', ['Fase A', 'Fase B', 'Fase C'], ['#38bdf8', '#facc15', '#f43f5e']);
+        const chartPot = criarLinha('#chart-pot', ['Ativa (kW)', 'Reativa (kvar)', 'Aparente (kVA)'], ['#10b981', '#facc15', '#38bdf8']);
+
+        function atualizarGraficoTensao() {
+            if (modoTensaoGrafico === 'FN') {
+                chartV.updateSeries([
+                    { name: 'Fase A (V1)', data: bufferGraficos.v1 },
+                    { name: 'Fase B (V2)', data: bufferGraficos.v2 },
+                    { name: 'Fase C (V3)', data: bufferGraficos.v3 }
+                ]);
+            } else {
+                chartV.updateSeries([
+                    { name: 'Linha AB (V12)', data: bufferGraficos.v12 },
+                    { name: 'Linha BC (V23)', data: bufferGraficos.v23 },
+                    { name: 'Linha CA (V31)', data: bufferGraficos.v31 }
+                ]);
+            }
+        }
+
+        async function atualizarDados() {
+            const badge = document.getElementById('conn-status');
+            try {
+                const res = await fetch(`${API_URL}/api/tempo-real`);
+                const data = await res.json();
+
+                if (!data.online) {
+                    badge.innerText = "MEDIDOR DESCONECTADO";
+                    badge.classList.remove('online');
+                    return;
+                }
+
+                badge.innerText = "SFERE 720 ONLINE";
+                badge.classList.add('online');
+                document.getElementById('last-update').innerText = `Última leitura: ${data.timestamp} | Rede 220V/380V — Hospital HUJB`;
+
+                const v = data.instantaneo;
+                const max = data.extremos_hoje.max;
+                const min = data.extremos_hoje.min;
+
+                // Atualiza Gauges Fase-Neutro (220V)
+                gV1.updateSeries([Math.min((v.V1 / 250) * 100, 100)]);
+                gV2.updateSeries([Math.min((v.V2 / 250) * 100, 100)]);
+                gV3.updateSeries([Math.min((v.V3 / 250) * 100, 100)]);
+
+                // Atualiza Gauges Fase-Fase (380V)
+                gV12.updateSeries([Math.min((v.V12 / 420) * 100, 100)]);
+                gV23.updateSeries([Math.min((v.V23 / 420) * 100, 100)]);
+                gV31.updateSeries([Math.min((v.V31 / 420) * 100, 100)]);
+
+                // Atualiza Correntes
+                aI1.updateSeries([Math.min((v.I1 / 100) * 100, 100)]);
+                aI2.updateSeries([Math.min((v.I2 / 100) * 100, 100)]);
+                aI3.updateSeries([Math.min((v.I3 / 100) * 100, 100)]);
+                document.getElementById('kpi-isum').innerText = (v.I1 + v.I2 + v.I3).toFixed(1) + " A";
+
+                // Potências
+                document.getElementById('kpi-p1').innerText = v.P1.toFixed(2);
+                document.getElementById('kpi-p2').innerText = v.P2.toFixed(2);
+                document.getElementById('kpi-p3').innerText = v.P3.toFixed(2);
+                document.getElementById('kpi-psum').innerText = v.Psum.toFixed(2);
+
+                // Página 2
+                document.getElementById('kpi-qsum').innerText = v.Qsum.toFixed(2) + " kvar";
+                document.getElementById('kpi-ssum').innerText = v.Ssum.toFixed(2) + " kVA";
+                document.getElementById('kpi-pfsum').innerText = v.PFsum.toFixed(3);
+                document.getElementById('pf-fases').innerText = `A: ${v.PF1.toFixed(2)} | B: ${v.PF2.toFixed(2)} | C: ${v.PF3.toFixed(2)}`;
+                document.getElementById('kpi-freq').innerText = v.F.toFixed(2) + " Hz";
+
+                const q = data.qualidade;
+                document.getElementById('thdv1').innerText = q.THDV1.toFixed(1) + "%";
+                document.getElementById('thdv2').innerText = q.THDV2.toFixed(1) + "%";
+                document.getElementById('thdv3').innerText = q.THDV3.toFixed(1) + "%";
+                document.getElementById('thdi1').innerText = q.THDI1.toFixed(1) + "%";
+                document.getElementById('thdi2').innerText = q.THDI2.toFixed(1) + "%";
+                document.getElementById('thdi3').innerText = q.THDI3.toFixed(1) + "%";
+
+                // Página 3
+                const en = data.energia;
+                document.getElementById('kpi-ep-imp').innerText = en.EP_imp.toFixed(2) + " kWh";
+                document.getElementById('kpi-ep-exp').innerText = en.EP_exp.toFixed(2) + " kWh";
+                document.getElementById('kpi-eq-imp').innerText = en.EQ_imp.toFixed(2) + " kvarh";
+                document.getElementById('kpi-eq-exp').innerText = en.EQ_exp.toFixed(2) + " kvarh";
+
+                // Tabela Min / Atual / Max (Exibe tanto F-N quanto F-F)
+                document.getElementById('stats-v').innerHTML = `
+                    <tr><td><span class="legenda-cor" style="background:#38bdf8"></span>V1 (Fase A-N)</td><td>${min.V1?.valor ?? '--'} V</td><td><strong>${v.V1.toFixed(1)} V</strong></td><td>${max.V1?.valor ?? '--'} V</td></tr>
+                    <tr><td><span class="legenda-cor" style="background:#facc15"></span>V2 (Fase B-N)</td><td>${min.V2?.valor ?? '--'} V</td><td><strong>${v.V2.toFixed(1)} V</strong></td><td>${max.V2?.valor ?? '--'} V</td></tr>
+                    <tr><td><span class="legenda-cor" style="background:#f43f5e"></span>V3 (Fase C-N)</td><td>${min.V3?.valor ?? '--'} V</td><td><strong>${v.V3.toFixed(1)} V</strong></td><td>${max.V3?.valor ?? '--'} V</td></tr>
+                    <tr><td><span class="legenda-cor" style="background:#38bdf8"></span>V12 (Linha AB)</td><td>${min.V12?.valor ?? '--'} V</td><td><strong>${v.V12.toFixed(1)} V</strong></td><td>${max.V12?.valor ?? '--'} V</td></tr>
+                    <tr><td><span class="legenda-cor" style="background:#facc15"></span>V23 (Linha BC)</td><td>${min.V23?.valor ?? '--'} V</td><td><strong>${v.V23.toFixed(1)} V</strong></td><td>${max.V23?.valor ?? '--'} V</td></tr>
+                    <tr><td><span class="legenda-cor" style="background:#f43f5e"></span>V31 (Linha CA)</td><td>${min.V31?.valor ?? '--'} V</td><td><strong>${v.V31.toFixed(1)} V</strong></td><td>${max.V31?.valor ?? '--'} V</td></tr>
+                `;
+                document.getElementById('stats-i').innerHTML = `
+                    <tr><td><span class="legenda-cor" style="background:#38bdf8"></span>Corrente Fase A</td><td>${min.I1?.valor ?? '--'} A</td><td><strong>${v.I1.toFixed(2)} A</strong></td><td>${max.I1?.valor ?? '--'} A</td></tr>
+                    <tr><td><span class="legenda-cor" style="background:#facc15"></span>Corrente Fase B</td><td>${min.I2?.valor ?? '--'} A</td><td><strong>${v.I2.toFixed(2)} A</strong></td><td>${max.I2?.valor ?? '--'} A</td></tr>
+                    <tr><td><span class="legenda-cor" style="background:#f43f5e"></span>Corrente Fase C</td><td>${min.I3?.valor ?? '--'} A</td><td><strong>${v.I3.toFixed(2)} A</strong></td><td>${max.I3?.valor ?? '--'} A</td></tr>
+                `;
+
+                const mapa = {v1:'V1',v2:'V2',v3:'V3',v12:'V12',v23:'V23',v31:'V31',i1:'I1',i2:'I2',i3:'I3',psum:'Psum',qsum:'Qsum',ssum:'Ssum'};
+                Object.keys(mapa).forEach(k => {
+                    bufferGraficos[k].push(v[mapa[k]]);
+                    if (bufferGraficos[k].length > 35) bufferGraficos[k].shift();
+                });
+
+                atualizarGraficoTensao();
+                chartI.updateSeries([{ data: bufferGraficos.i1 }, { data: bufferGraficos.i2 }, { data: bufferGraficos.i3 }]);
+                chartPot.updateSeries([{ data: bufferGraficos.psum }, { data: bufferGraficos.qsum }, { data: bufferGraficos.ssum }]);
+
+                const boxAlarmes = document.getElementById('barra-alarmes');
+                boxAlarmes.innerHTML = data.alarmes.map(a => `<div class="alerta-box">⚠️ [${a.nivel}] ${a.msg}</div>`).join('');
+
+            } catch (err) {
+                badge.innerText = "SERVIDOR PYTHON OFFLINE";
+                badge.classList.remove('online');
+            }
+        }
+
+        async function carregarHistorico() {
+            const ini = document.getElementById('dt-ini').value.replace('T', ' ') + ':00';
+            const fim = document.getElementById('dt-fim').value.replace('T', ' ') + ':59';
+            const res = await fetch(`${API_URL}/api/historico?inicio=${encodeURIComponent(ini)}&fim=${encodeURIComponent(fim)}`);
+            registrosFiltrados = await res.json();
+
+            const tbody = document.getElementById('tbody-hist');
+            if (!registrosFiltrados.length) {
+                tbody.innerHTML = '<tr><td colspan="8" style="text-align:center; padding:18px;">Nenhum registro encontrado neste período.</td></tr>';
+                return;
+            }
+            tbody.innerHTML = registrosFiltrados.map(r => `
+                <tr>
+                    <td>${r.timestamp}</td>
+                    <td>${r.v1} / ${r.v2} / ${r.v3} V</td>
+                    <td>${r.v12} / ${r.v23} / ${r.v31} V</td>
+                    <td>${r.i1} / ${r.i2} / ${r.i3} A</td>
+                    <td><strong>${r.psum}</strong></td><td>${r.qsum}</td><td>${r.pfsum}</td><td>${r.ep_imp}</td>
+                </tr>
+            `).join('');
+        }
+
+        function baixarCSV() {
+            if (!registrosFiltrados.length) return alert("Consulte um período com dados antes de exportar!");
+            const header = "Data_Hora;V1_FN;V2_FN;V3_FN;V12_FF;V23_FF;V31_FF;I1_A;I2_A;I3_A;Pot_Ativa_kW;Pot_Reativa_kvar;Fator_Potencia;Energia_EP_kWh\n";
+            const rows = registrosFiltrados.map(r =>
+                `${r.timestamp};${r.v1};${r.v2};${r.v3};${r.v12};${r.v23};${r.v31};${r.i1};${r.i2};${r.i3};${r.psum};${r.qsum};${r.pfsum};${r.ep_imp}`
+            ).join("\n");
+            const blob = new Blob(["\uFEFF" + header + rows], { type: "text/csv;charset=utf-8;" });
+            const a = document.createElement("a");
+            a.href = URL.createObjectURL(blob);
+            a.download = `Relatorio_Energia_HUJB_${new Date().toISOString().slice(0,10)}.csv`;
+            a.click();
+        }
+
+        function baixarPDF() {
+            const el = document.getElementById('relatorio-container');
+            html2pdf().set({
+                margin: 6,
+                filename: `Relatorio_SCADA_HUJB_${new Date().toISOString().slice(0,10)}.pdf`,
+                image: { type: 'jpeg', quality: 0.98 },
+                html2canvas: { scale: 2, backgroundColor: '#070b14' },
+                jsPDF: { unit: 'mm', format: 'a4', orientation: 'landscape' }
+            }).from(el).save();
+        }
+
+        const hoje = new Date().toISOString().slice(0, 10);
+        document.getElementById('dt-ini').value = `${hoje}T00:00`;
+        document.getElementById('dt-fim').value = `${hoje}T23:59`;
+
+        setInterval(atualizarDados, 2000);
+        atualizarDados();
+    </script>
+</body>
+</html>
