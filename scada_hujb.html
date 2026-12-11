@@ -1,580 +1,1766 @@
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>SCADA Energia 220/380V — Hospital Universitário Júlio Bandeira (HUJB)</title>
-    <script src="https://cdn.jsdelivr.net/npm/apexcharts"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
-    <style>
-        :root {
-            --bg-dark: #070b14;
-            --bg-panel: #0f172a;
-            --bg-card: #131c31;
-            --border: #1e293b;
-            --text-main: #f8fafc;
-            --text-muted: #94a3b8;
-            --fase-a: #38bdf8;
-            --fase-b: #facc15;
-            --fase-c: #f43f5e;
-            --verde: #10b981;
-            --roxo: #a855f7;
-        }
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SCADA • HUJB - Supervisório de Reservatórios</title>
 
-        * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', system-ui, sans-serif; }
-        body { background: var(--bg-dark); color: var(--text-main); display: flex; min-height: 100vh; }
+  <!-- Bibliotecas Estáveis via CDN -->
+  <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 
-        aside {
-            width: 260px; background: var(--bg-panel); border-right: 1px solid var(--border);
-            padding: 22px 16px; display: flex; flex-direction: column; justify-content: space-between;
-            position: sticky; top: 0; height: 100vh;
-        }
-        .brand { border-bottom: 1px solid var(--border); padding-bottom: 18px; margin-bottom: 20px; }
-        .brand h1 { font-size: 1.15rem; color: var(--fase-a); letter-spacing: 0.5px; }
-        .brand span { font-size: 0.78rem; color: var(--text-muted); display: block; margin-top: 4px; }
+  <style>
+    :root {
+      --bg-main: #090e17;
+      --bg-card: #111827;
+      --bg-card-alt: #0f172a;
+      --border-color: #1e293b;
+      --border-highlight: #334155;
+      --text-primary: #f8fafc;
+      --text-secondary: #94a3b8;
+      --text-muted: #64748b;
+      --accent-cyan: #06b6d4;
+      --accent-blue: #3b82f6;
+      --accent-green: #10b981;
+      --accent-amber: #f59e0b;
+      --accent-red: #ef4444;
+      --font-sans: 'Segoe UI', system-ui, -apple-system, Roboto, sans-serif;
+      --font-mono: 'Consolas', 'Courier New', monospace;
+    }
 
-        .nav-item {
-            width: 100%; background: transparent; border: none; color: var(--text-muted);
-            padding: 12px 14px; border-radius: 8px; text-align: left; font-size: 0.92rem;
-            font-weight: 600; cursor: pointer; margin-bottom: 6px; transition: 0.2s;
-            display: flex; align-items: center; gap: 10px;
-        }
-        .nav-item:hover { background: rgba(56, 189, 248, 0.08); color: #fff; }
-        .nav-item.active { background: linear-gradient(90deg, rgba(56,189,248,0.2), rgba(56,189,248,0.05)); color: var(--fase-a); border-left: 3px solid var(--fase-a); }
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
 
-        main { flex: 1; padding: 20px 26px; overflow-x: hidden; }
-        header {
-            display: flex; justify-content: space-between; align-items: center;
-            background: var(--bg-card); padding: 14px 22px; border-radius: 12px;
-            border: 1px solid var(--border); margin-bottom: 18px;
-        }
-        .status-pill {
-            padding: 6px 14px; border-radius: 20px; font-size: 0.8rem; font-weight: 700;
-            background: rgba(244,63,94,0.15); color: var(--fase-c); border: 1px solid var(--fase-c);
-        }
-        .status-pill.online { background: rgba(16,185,129,0.15); color: var(--verde); border-color: var(--verde); }
+    body {
+      background-color: var(--bg-main);
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      background-image: radial-gradient(circle at 15% 15%, rgba(6, 182, 212, 0.05) 0%, transparent 40%),
+                        radial-gradient(circle at 85% 85%, rgba(59, 130, 246, 0.05) 0%, transparent 40%);
+    }
 
-        #barra-alarmes { margin-bottom: 18px; display: flex; flex-direction: column; gap: 8px; }
-        .alerta-box {
-            padding: 10px 16px; border-radius: 8px; font-size: 0.85rem; font-weight: 600;
-            background: rgba(244,63,94,0.15); border-left: 4px solid var(--fase-c); color: #fecdd3;
-        }
+    /* ================= CABEÇALHO SCADA ================= */
+    .scada-header {
+      background-color: var(--bg-card);
+      border-bottom: 2px solid var(--border-color);
+      padding: 14px 24px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+      box-shadow: 0 4px 20px rgba(0, 0, 0, 0.5);
+    }
 
-        .view { display: none; }
-        .view.active { display: block; animation: fade 0.25s ease; }
-        @keyframes fade { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+    .brand-area {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
 
-        .grid-main { display: grid; grid-template-columns: 1.15fr 1fr; gap: 18px; }
-        .grid-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 18px; margin-bottom: 18px; }
-        .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
-        .grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
+    .brand-icon {
+      width: 44px;
+      height: 44px;
+      background: linear-gradient(135deg, rgba(6, 182, 212, 0.2), rgba(59, 130, 246, 0.2));
+      border: 1px solid var(--accent-cyan);
+      border-radius: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--accent-cyan);
+    }
 
-        .card { background: var(--bg-card); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
-        .card-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
-        .card-title { font-size: 0.82rem; text-transform: uppercase; letter-spacing: 0.8px; color: var(--text-muted); font-weight: 700; }
+    .brand-title {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 1.25rem;
+      font-weight: 800;
+      letter-spacing: 0.5px;
+    }
 
-        .kpi-val { font-size: 1.85rem; font-weight: 800; font-variant-numeric: tabular-nums; margin: 4px 0; }
-        .kpi-sub { font-size: 0.75rem; color: var(--text-muted); }
+    .tag-version {
+      font-size: 0.7rem;
+      font-family: var(--font-mono);
+      background: rgba(6, 182, 212, 0.15);
+      color: var(--accent-cyan);
+      border: 1px solid rgba(6, 182, 212, 0.4);
+      padding: 2px 8px;
+      border-radius: 6px;
+    }
 
-        table { width: 100%; border-collapse: collapse; font-size: 0.82rem; margin-top: 8px; }
-        th { color: var(--text-muted); font-weight: 600; text-align: right; padding: 6px 8px; border-bottom: 1px solid var(--border); }
-        td { text-align: right; padding: 6px 8px; border-bottom: 1px solid rgba(30,41,59,0.5); font-variant-numeric: tabular-nums; }
-        th:first-child, td:first-child { text-align: left; }
-        .legenda-cor { display: inline-block; width: 10px; height: 3px; margin-right: 6px; vertical-align: middle; }
+    .brand-subtitle {
+      font-size: 0.8rem;
+      color: var(--text-secondary);
+      margin-top: 2px;
+    }
 
-        .tab-mini {
-            background: var(--bg-dark); border: 1px solid var(--border); color: var(--text-muted);
-            padding: 4px 10px; border-radius: 6px; font-size: 0.75rem; font-weight: 600; cursor: pointer;
-        }
-        .tab-mini.active { background: var(--fase-a); color: #070b14; border-color: var(--fase-a); }
+    .header-controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px;
+    }
 
-        .filtros-bar {
-            display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end;
-            background: var(--bg-card); padding: 16px; border-radius: 12px; border: 1px solid var(--border); margin-bottom: 18px;
-        }
-        .campo { display: flex; flex-direction: column; gap: 5px; }
-        .campo label { font-size: 0.78rem; color: var(--text-muted); }
-        input[type="datetime-local"] {
-            background: var(--bg-dark); border: 1px solid var(--border); color: #fff;
-            padding: 8px 12px; border-radius: 6px; font-size: 0.85rem;
-        }
-        .btn { padding: 9px 16px; border: none; border-radius: 6px; font-weight: 700; font-size: 0.85rem; cursor: pointer; transition: 0.2s; }
-        .btn-blue { background: var(--fase-a); color: #070b14; }
-        .btn-green { background: var(--verde); color: #070b14; }
-        .btn-red { background: var(--fase-c); color: #fff; }
-        .btn:hover { filter: brightness(1.1); }
-    </style>
+    /* Status MQTT */
+    .mqtt-badge {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      background-color: var(--bg-card-alt);
+      border: 1px solid var(--border-highlight);
+      padding: 6px 14px;
+      border-radius: 8px;
+    }
+
+    .status-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background-color: var(--accent-amber);
+      box-shadow: 0 0 8px var(--accent-amber);
+    }
+
+    .status-dot.connected {
+      background-color: var(--accent-green);
+      box-shadow: 0 0 10px var(--accent-green);
+      animation: pulseGreen 2s infinite;
+    }
+
+    .status-dot.disconnected {
+      background-color: var(--accent-red);
+      box-shadow: 0 0 8px var(--accent-red);
+    }
+
+    @keyframes pulseGreen {
+      0% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7); }
+      70% { box-shadow: 0 0 0 7px rgba(16, 185, 129, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
+    }
+
+    .mqtt-info-label {
+      font-size: 0.65rem;
+      text-transform: uppercase;
+      color: var(--text-muted);
+      letter-spacing: 0.5px;
+    }
+
+    .mqtt-info-value {
+      font-size: 0.8rem;
+      font-weight: 700;
+      font-family: var(--font-mono);
+      color: var(--accent-amber);
+    }
+
+    .mqtt-info-value.connected { color: var(--accent-green); }
+    .mqtt-info-value.disconnected { color: var(--accent-red); }
+
+    /* Botões */
+    .btn {
+      background-color: var(--bg-card-alt);
+      color: var(--text-primary);
+      border: 1px solid var(--border-highlight);
+      padding: 8px 14px;
+      border-radius: 8px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: all 0.2s ease;
+    }
+
+    .btn:hover {
+      border-color: var(--accent-cyan);
+      background-color: #162238;
+    }
+
+    .btn-sim.active {
+      background-color: rgba(245, 158, 11, 0.15);
+      border-color: var(--accent-amber);
+      color: var(--accent-amber);
+    }
+
+    .btn-primary {
+      background-color: var(--accent-blue);
+      border-color: var(--accent-blue);
+      color: #fff;
+    }
+
+    .btn-primary:hover {
+      background-color: #2563eb;
+    }
+
+    .btn-danger {
+      background-color: rgba(239, 68, 68, 0.15);
+      border-color: rgba(239, 68, 68, 0.4);
+      color: #fca5a5;
+    }
+
+    .btn-danger:hover {
+      background-color: rgba(239, 68, 68, 0.3);
+    }
+
+    .clock-box {
+      text-align: right;
+      font-family: var(--font-mono);
+      padding-left: 10px;
+      border-left: 1px solid var(--border-highlight);
+    }
+
+    .clock-time {
+      font-size: 1rem;
+      font-weight: 700;
+      color: var(--text-primary);
+    }
+
+    .clock-date {
+      font-size: 0.72rem;
+      color: var(--text-secondary);
+    }
+
+    /* ================= CONTAINER PRINCIPAL ================= */
+    .main-container {
+      width: 100%;
+      max-width: 1380px;
+      margin: 0 auto;
+      padding: 24px 24px 40px;
+      flex: 1;
+    }
+
+    /* ================= NAVEGAÇÃO POR ABAS ================= */
+    .tabs-bar {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 22px;
+      border-bottom: 1px solid var(--border-color);
+      padding-bottom: 14px;
+    }
+
+    .tabs-left {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .mqtt-mini-status {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-family: var(--font-mono);
+      font-size: 0.75rem;
+      color: var(--text-secondary);
+      background-color: var(--bg-card);
+      border: 1px solid var(--border-color);
+      padding: 6px 12px;
+      border-radius: 8px;
+    }
+
+    .tab-btn {
+      background-color: var(--bg-card);
+      color: var(--text-secondary);
+      border: 1px solid var(--border-color);
+      padding: 10px 18px;
+      border-radius: 8px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      transition: all 0.2s;
+    }
+
+    .tab-btn:hover {
+      color: var(--text-primary);
+      border-color: var(--border-highlight);
+    }
+
+    .tab-btn.active {
+      background: linear-gradient(135deg, rgba(6, 182, 212, 0.18), rgba(59, 130, 246, 0.18));
+      color: var(--accent-cyan);
+      border-color: var(--accent-cyan);
+    }
+
+    .badge-count {
+      background-color: var(--bg-card-alt);
+      border: 1px solid var(--border-highlight);
+      color: var(--text-primary);
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      padding: 1px 7px;
+      border-radius: 10px;
+    }
+
+    .tab-panel {
+      display: none;
+    }
+
+    .tab-panel.active {
+      display: block;
+      animation: fadeIn 0.25s ease;
+    }
+
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* ================= SINÓTICO DOS RESERVATÓRIOS ================= */
+    .tanks-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(460px, 1fr));
+      gap: 24px;
+    }
+
+    @media (max-width: 540px) {
+      .tanks-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .tank-panel {
+      background-color: var(--bg-card);
+      border: 1px solid var(--border-color);
+      border-radius: 14px;
+      padding: 22px;
+      box-shadow: 0 10px 25px rgba(0, 0, 0, 0.35);
+    }
+
+    .tank-panel-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 12px;
+      padding-bottom: 16px;
+      border-bottom: 1px solid var(--border-color);
+      margin-bottom: 20px;
+    }
+
+    .tank-title-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .tank-led {
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+      background-color: var(--accent-green);
+      box-shadow: 0 0 8px var(--accent-green);
+    }
+
+    .tank-name {
+      font-size: 1.1rem;
+      font-weight: 700;
+      letter-spacing: 0.4px;
+    }
+
+    .topic-pill {
+      display: inline-block;
+      margin-top: 6px;
+      font-family: var(--font-mono);
+      font-size: 0.75rem;
+      color: var(--accent-cyan);
+      background-color: rgba(6, 182, 212, 0.1);
+      border: 1px solid rgba(6, 182, 212, 0.3);
+      padding: 3px 10px;
+      border-radius: 6px;
+    }
+
+    .level-status-badge {
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      font-weight: 700;
+      padding: 5px 12px;
+      border-radius: 20px;
+      text-transform: uppercase;
+      background-color: rgba(16, 185, 129, 0.15);
+      color: var(--accent-green);
+      border: 1px solid rgba(16, 185, 129, 0.4);
+      white-space: nowrap;
+    }
+
+    .level-status-badge.warning {
+      background-color: rgba(245, 158, 11, 0.15);
+      color: var(--accent-amber);
+      border-color: rgba(245, 158, 11, 0.4);
+    }
+
+    .level-status-badge.critical {
+      background-color: rgba(239, 68, 68, 0.18);
+      color: var(--accent-red);
+      border-color: rgba(239, 68, 68, 0.5);
+    }
+
+    .tank-body {
+      display: grid;
+      grid-template-columns: 220px 1fr;
+      gap: 22px;
+      align-items: center;
+    }
+
+    @media (max-width: 620px) {
+      .tank-body {
+        grid-template-columns: 1fr;
+        justify-items: center;
+      }
+    }
+
+    /* Desenho Industrial do Tanque + Tubulação */
+    .tank-visual-wrapper {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      width: 210px;
+    }
+
+    .pipe-svg {
+      width: 100%;
+      height: 36px;
+      display: block;
+    }
+
+    .pipe-flow-anim {
+      stroke-dasharray: 8 8;
+      animation: flowDash 1s linear infinite;
+    }
+
+    @keyframes flowDash {
+      to { stroke-dashoffset: -16; }
+    }
+
+    .tank-vessel {
+      position: relative;
+      width: 190px;
+      height: 240px;
+      background: linear-gradient(90deg, #0b1220 0%, #131d33 50%, #0b1220 100%);
+      border: 3px solid #475569;
+      border-radius: 16px;
+      overflow: hidden;
+      box-shadow: inset 0 0 25px rgba(0, 0, 0, 0.85), 0 6px 18px rgba(0, 0, 0, 0.4);
+    }
+
+    /* Escala Graduada */
+    .tank-scale {
+      position: absolute;
+      right: 6px;
+      top: 10px;
+      bottom: 10px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      font-family: var(--font-mono);
+      font-size: 0.65rem;
+      color: rgba(226, 232, 240, 0.65);
+      z-index: 4;
+      pointer-events: none;
+    }
+
+    .tank-scale span {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 4px;
+    }
+
+    .tank-scale span::after {
+      content: "";
+      width: 7px;
+      height: 1px;
+      background-color: rgba(226, 232, 240, 0.5);
+    }
+
+    /* Linha Crítica 20% */
+    .critical-line {
+      position: absolute;
+      bottom: 20%;
+      left: 0;
+      right: 0;
+      border-top: 1px dashed rgba(239, 68, 68, 0.75);
+      z-index: 3;
+      pointer-events: none;
+    }
+
+    .critical-line span {
+      font-family: var(--font-mono);
+      font-size: 0.6rem;
+      color: #fca5a5;
+      background: rgba(127, 29, 29, 0.7);
+      padding: 1px 4px;
+      border-radius: 0 4px 0 0;
+    }
+
+    /* Fluido com Onda */
+    .water-level {
+      position: absolute;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      height: 0%;
+      background: linear-gradient(180deg, #06b6d4 0%, #0284c7 60%, #0369a1 100%);
+      transition: height 0.8s cubic-bezier(0.4, 0, 0.2, 1), background 0.4s ease;
+      z-index: 1;
+    }
+
+    .water-level.warning {
+      background: linear-gradient(180deg, #f59e0b 0%, #d97706 100%);
+    }
+
+    .water-level.critical {
+      background: linear-gradient(180deg, #ef4444 0%, #b91c1c 100%);
+    }
+
+    .water-level::before,
+    .water-level::after {
+      content: "";
+      position: absolute;
+      width: 220%;
+      height: 220%;
+      top: -212%;
+      left: -60%;
+      background-color: rgba(255, 255, 255, 0.16);
+      border-radius: 42%;
+      animation: waveSpin 6s linear infinite;
+    }
+
+    .water-level::after {
+      border-radius: 38%;
+      background-color: rgba(255, 255, 255, 0.08);
+      animation: waveSpin 9s linear infinite reverse;
+    }
+
+    @keyframes waveSpin {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+
+    /* Visor Digital Central no Tanque */
+    .tank-readout-overlay {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      z-index: 5;
+      background-color: rgba(9, 14, 23, 0.82);
+      backdrop-filter: blur(4px);
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      border-radius: 12px;
+      padding: 10px 14px;
+      text-align: center;
+      min-width: 132px;
+    }
+
+    .readout-pct {
+      font-family: var(--font-mono);
+      font-size: 1.85rem;
+      font-weight: 800;
+      color: #ffffff;
+      line-height: 1.1;
+    }
+
+    .readout-liters {
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      color: var(--accent-cyan);
+      margin-top: 4px;
+    }
+
+    /* Coluna de Dados do Tanque */
+    .tank-details {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      width: 100%;
+    }
+
+    .detail-box {
+      background-color: var(--bg-card-alt);
+      border: 1px solid var(--border-color);
+      border-radius: 10px;
+      padding: 12px 14px;
+    }
+
+    .detail-label {
+      font-size: 0.7rem;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      color: var(--text-secondary);
+      margin-bottom: 4px;
+    }
+
+    .detail-value {
+      font-family: var(--font-mono);
+      font-size: 0.95rem;
+      font-weight: 700;
+      color: var(--text-primary);
+    }
+
+    .fixed-badge {
+      display: inline-block;
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      background-color: rgba(16, 185, 129, 0.12);
+      color: var(--accent-green);
+      border: 1px solid rgba(16, 185, 129, 0.35);
+      padding: 2px 8px;
+      border-radius: 6px;
+      margin-left: 6px;
+    }
+
+    /* ================= ABA 2: GRÁFICO DE CONSUMO ================= */
+    .section-card {
+      background-color: var(--bg-card);
+      border: 1px solid var(--border-color);
+      border-radius: 14px;
+      padding: 22px;
+    }
+
+    .section-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 14px;
+      margin-bottom: 18px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid var(--border-color);
+    }
+
+    .section-title {
+      font-size: 1.05rem;
+      font-weight: 700;
+    }
+
+    .section-desc {
+      font-size: 0.8rem;
+      color: var(--text-secondary);
+      margin-top: 2px;
+    }
+
+    .filter-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .filter-btn {
+      background-color: var(--bg-card-alt);
+      color: var(--text-secondary);
+      border: 1px solid var(--border-highlight);
+      padding: 6px 12px;
+      border-radius: 6px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .filter-btn.active {
+      background-color: rgba(6, 182, 212, 0.18);
+      border-color: var(--accent-cyan);
+      color: var(--accent-cyan);
+    }
+
+    .chart-stats-bar {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 14px;
+      margin-bottom: 18px;
+    }
+
+    .mini-stat {
+      background-color: var(--bg-card-alt);
+      border: 1px solid var(--border-color);
+      border-radius: 10px;
+      padding: 12px 14px;
+    }
+
+    .mini-stat-label {
+      font-size: 0.72rem;
+      color: var(--text-secondary);
+      text-transform: uppercase;
+    }
+
+    .mini-stat-val {
+      font-family: var(--font-mono);
+      font-size: 1.2rem;
+      font-weight: 700;
+      color: var(--accent-cyan);
+      margin-top: 4px;
+    }
+
+    .chart-wrapper {
+      position: relative;
+      height: 360px;
+      width: 100%;
+    }
+
+    /* ================= ABA 3: DATALOGGER ================= */
+    .table-container {
+      width: 100%;
+      overflow-x: auto;
+      max-height: 460px;
+      border: 1px solid var(--border-color);
+      border-radius: 10px;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.82rem;
+      text-align: left;
+    }
+
+    thead th {
+      position: sticky;
+      top: 0;
+      background-color: var(--bg-card-alt);
+      color: var(--text-secondary);
+      font-size: 0.72rem;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--border-highlight);
+      z-index: 2;
+    }
+
+    tbody td {
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border-color);
+      font-family: var(--font-mono);
+      color: var(--text-primary);
+    }
+
+    tbody tr:hover {
+      background-color: rgba(30, 41, 59, 0.45);
+    }
+
+    .log-tag {
+      font-family: var(--font-sans);
+      font-size: 0.72rem;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 6px;
+      display: inline-block;
+    }
+
+    .log-tag.r1 {
+      background-color: rgba(6, 182, 212, 0.15);
+      color: var(--accent-cyan);
+    }
+
+    .log-tag.r2 {
+      background-color: rgba(59, 130, 246, 0.15);
+      color: #60a5fa;
+    }
+
+    /* ================= MODAL BROKER MQTT ================= */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background-color: rgba(0, 0, 0, 0.75);
+      backdrop-filter: blur(3px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 100;
+    }
+
+    .modal-backdrop.open {
+      display: flex;
+    }
+
+    .modal-box {
+      background-color: var(--bg-card);
+      border: 1px solid var(--border-highlight);
+      border-radius: 14px;
+      width: 100%;
+      max-width: 440px;
+      padding: 22px;
+      box-shadow: 0 20px 40px rgba(0, 0, 0, 0.6);
+    }
+
+    .modal-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--border-color);
+      margin-bottom: 16px;
+    }
+
+    .modal-title {
+      font-size: 1rem;
+      font-weight: 700;
+    }
+
+    .close-btn {
+      background: none;
+      border: none;
+      color: var(--text-secondary);
+      font-size: 1.3rem;
+      cursor: pointer;
+    }
+
+    .form-group {
+      margin-bottom: 14px;
+    }
+
+    .form-label {
+      display: block;
+      font-size: 0.78rem;
+      color: var(--text-secondary);
+      margin-bottom: 5px;
+    }
+
+    .form-control {
+      width: 100%;
+      background-color: var(--bg-main);
+      border: 1px solid var(--border-highlight);
+      color: var(--text-primary);
+      font-family: var(--font-mono);
+      font-size: 0.82rem;
+      padding: 8px 10px;
+      border-radius: 8px;
+    }
+
+    .form-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
+    .modal-footer {
+      display: flex;
+      justify-content: flex-end;
+      gap: 10px;
+      margin-top: 18px;
+    }
+
+    /* ================= TOAST DE NOTIFICAÇÃO ================= */
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      right: 20px;
+      background-color: var(--bg-card);
+      border: 1px solid var(--accent-cyan);
+      color: var(--text-primary);
+      padding: 12px 18px;
+      border-radius: 10px;
+      font-size: 0.82rem;
+      box-shadow: 0 10px 25px rgba(0, 0, 0, 0.5);
+      display: none;
+      z-index: 200;
+    }
+
+    .toast.show {
+      display: block;
+      animation: fadeIn 0.2s ease;
+    }
+
+    /* ================= RODAPÉ CRÉDITOS ================= */
+    .scada-footer {
+      text-align: center;
+      padding: 16px 24px 24px;
+      border-top: 1px solid var(--border-color);
+      color: var(--text-secondary);
+      font-size: 0.8rem;
+      line-height: 1.6;
+      margin-top: auto;
+    }
+
+    .scada-footer strong {
+      color: var(--text-primary);
+      font-weight: 600;
+    }
+  </style>
 </head>
 <body>
 
-    <aside>
-        <div>
-            <div class="brand">
-                <h1>🏥 HUJB — SCADA</h1>
-                <span>Rede Trifásica 220V / 380V<br>Multimedidor Sfere 720</span>
-            </div>
-            <button class="nav-item active" onclick="navegar('v-realtime', this)">⚡ Tempo Real (Painel)</button>
-            <button class="nav-item" onclick="navegar('v-tecnico', this)">📈 Análise Técnica & THD</button>
-            <button class="nav-item" onclick="navegar('v-energia', this)">🔋 Consumo & Relatórios</button>
-        </div>
-        <div style="font-size: 0.75rem; color: var(--text-muted); border-top: 1px solid var(--border); padding-top: 14px;">
-            <strong>Hospital Univ. Júlio Bandeira</strong><br>
-            Sistema: 3F + N (220/380V)<br>
-            Protocolo: Modbus TCP/IP
-        </div>
-    </aside>
+  <!-- CONTEÚDO PRINCIPAL -->
+  <main class="main-container">
 
-    <main id="relatorio-container">
-        <header>
+    <!-- NAVEGAÇÃO POR ABAS -->
+    <nav class="tabs-bar">
+      <div class="tabs-left">
+        <button id="tab-btn-sinotico" class="tab-btn active" onclick="trocarAba('sinotico')">
+          📊 Sinótico Geral (SCADA)
+        </button>
+        <button id="tab-btn-consumo" class="tab-btn" onclick="trocarAba('consumo')">
+          📈 Gráfico de Consumo por Hora
+        </button>
+        <button id="tab-btn-datalogger" class="tab-btn" onclick="trocarAba('datalogger')">
+          🗄️ Datalogger de Nível <span id="badge-logs-count" class="badge-count">0</span>
+        </button>
+      </div>
+
+      <div class="mqtt-mini-status">
+        <span id="mqtt-dot" class="status-dot"></span>
+        <span id="mqtt-status-text" class="mqtt-info-value">CONECTANDO...</span>
+      </div>
+    </nav>
+
+    <!-- ABA 1: SINÓTICO GERAL -->
+    <section id="panel-sinotico" class="tab-panel active">
+      <div class="tanks-grid">
+
+        <!-- RESERVATÓRIO 1: CAIXA PRINCIPAL -->
+        <div class="tank-panel">
+          <div class="tank-panel-header">
             <div>
-                <h2 id="page-heading">Monitoramento em Tempo Real (220V / 380V)</h2>
-                <small id="last-update" style="color: var(--text-muted);">Aguardando comunicação com servidor Python...</small>
+              <div class="tank-title-row">
+                <span id="led-r1" class="tank-led"></span>
+                <h2 class="tank-name">CAIXA PRINCIPAL (R-01)</h2>
+              </div>
+              <div class="topic-pill">Tópico: caixa_agua/nivel/porcentagem</div>
             </div>
-            <div id="conn-status" class="status-pill">OFFLINE</div>
-        </header>
+            <span id="badge-status-r1" class="level-status-badge">Aguardando</span>
+          </div>
 
-        <div id="barra-alarmes"></div>
+          <div class="tank-body">
+            <!-- Tanque Visual -->
+            <div class="tank-visual-wrapper">
+              <svg class="pipe-svg" viewBox="0 0 210 36">
+                <path d="M 10 12 L 105 12 L 105 36" fill="none" stroke="#334155" stroke-width="7" stroke-linecap="round"/>
+                <path d="M 10 12 L 105 12 L 105 36" fill="none" stroke="#06b6d4" stroke-width="2.5" class="pipe-flow-anim"/>
+                <rect x="44" y="4" width="24" height="16" rx="3" fill="#0f172a" stroke="#06b6d4" stroke-width="1.5"/>
+                <text x="56" y="15" font-size="8" fill="#06b6d4" text-anchor="middle" font-family="monospace">V-01</text>
+              </svg>
 
-        <!-- PÁGINA 1: TEMPO REAL -->
-        <section id="v-realtime" class="view active">
-            <div class="grid-main">
-                <!-- Coluna Esquerda: Gauges 220V + Gauges 380V + Correntes + Potências -->
-                <div style="display: flex; flex-direction: column; gap: 16px;">
-                    <div class="card">
-                        <div class="card-header">
-                            <span class="card-title">Tensões Fase-Neutro (Nominal 220V)</span>
-                            <span class="kpi-sub">Bloco 0x0000 – 0x0004</span>
-                        </div>
-                        <div class="grid-3">
-                            <div id="gauge-v1"></div>
-                            <div id="gauge-v2"></div>
-                            <div id="gauge-v3"></div>
-                        </div>
-                    </div>
-
-                    <div class="card">
-                        <div class="card-header">
-                            <span class="card-title">Tensões Fase-Fase / Linha (Nominal 380V)</span>
-                            <span class="kpi-sub">Bloco 0x0006 – 0x000A</span>
-                        </div>
-                        <div class="grid-3">
-                            <div id="gauge-v12"></div>
-                            <div id="gauge-v23"></div>
-                            <div id="gauge-v31"></div>
-                        </div>
-                    </div>
-
-                    <div class="card">
-                        <div class="card-header"><span class="card-title">Correntes por Fase [A]</span></div>
-                        <div class="grid-4">
-                            <div id="arc-i1"></div>
-                            <div id="arc-i2"></div>
-                            <div id="arc-i3"></div>
-                            <div style="display:flex; flex-direction:column; justify-content:center; align-items:center; background:rgba(16,185,129,0.06); border-radius:8px; padding:10px;">
-                                <span class="kpi-sub">SOMA CORRENTES</span>
-                                <span id="kpi-isum" style="font-size:1.4rem; font-weight:800; color:var(--verde); margin-top:4px;">0.0 A</span>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="card">
-                        <div class="card-header"><span class="card-title">Potência Ativa Instantânea [kW]</span></div>
-                        <div class="grid-4">
-                            <div><span class="kpi-sub" style="color:var(--fase-a)">FASE A</span><div id="kpi-p1" class="kpi-val">0.00</div></div>
-                            <div><span class="kpi-sub" style="color:var(--fase-b)">FASE B</span><div id="kpi-p2" class="kpi-val">0.00</div></div>
-                            <div><span class="kpi-sub" style="color:var(--fase-c)">FASE C</span><div id="kpi-p3" class="kpi-val">0.00</div></div>
-                            <div><span class="kpi-sub" style="color:var(--verde)">TOTAL</span><div id="kpi-psum" class="kpi-val" style="color:var(--verde)">0.00</div></div>
-                        </div>
-                    </div>
+              <div class="tank-vessel">
+                <div class="tank-scale">
+                  <span>100%</span>
+                  <span>75%</span>
+                  <span>50%</span>
+                  <span>25%</span>
+                  <span>0%</span>
                 </div>
 
-                <!-- Coluna Direita: Gráficos com Tabela Mín/Atual/Máx -->
-                <div style="display: flex; flex-direction: column; gap: 16px;">
-                    <div class="card">
-                        <div class="card-header">
-                            <span class="card-title">Tendência de Tensão [V]</span>
-                            <div style="display:flex; gap:6px;">
-                                <button id="btn-modo-fn" class="tab-mini active" onclick="mudarModoTensao('FN')">220V (F-N)</button>
-                                <button id="btn-modo-ff" class="tab-mini" onclick="mudarModoTensao('FF')">380V (F-F)</button>
-                            </div>
-                        </div>
-                        <div id="chart-v"></div>
-                        <table>
-                            <thead><tr><th>Grandeza</th><th>Mín Hoje</th><th>Atual</th><th>Máx Hoje</th></tr></thead>
-                            <tbody id="stats-v"></tbody>
-                        </table>
-                    </div>
+                <div class="critical-line"><span>MIN 20%</span></div>
 
-                    <div class="card">
-                        <div class="card-header"><span class="card-title">Tendência de Corrente [A]</span></div>
-                        <div id="chart-i"></div>
-                        <table>
-                            <thead><tr><th>Grandeza</th><th>Mín Hoje</th><th>Atual</th><th>Máx Hoje</th></tr></thead>
-                            <tbody id="stats-i"></tbody>
-                        </table>
-                    </div>
-                </div>
-            </div>
-        </section>
+                <div id="water-r1" class="water-level" style="height: 0%;"></div>
 
-        <!-- PÁGINA 2: ANÁLISE TÉCNICA & QUALIDADE DE ENERGIA (THD) -->
-        <section id="v-tecnico" class="view">
-            <div class="grid-4" style="margin-bottom: 18px;">
-                <div class="card">
-                    <span class="card-title">Potência Reativa Total</span>
-                    <div id="kpi-qsum" class="kpi-val" style="color:var(--fase-b)">0.00 kvar</div>
-                    <span class="kpi-sub">Bloco 0x0020</span>
+                <div class="tank-readout-overlay">
+                  <div id="pct-r1" class="readout-pct">-- %</div>
+                  <div id="liters-r1" class="readout-liters">-- / 36.000 L</div>
                 </div>
-                <div class="card">
-                    <span class="card-title">Potência Aparente Total</span>
-                    <div id="kpi-ssum" class="kpi-val" style="color:var(--fase-a)">0.00 kVA</div>
-                    <span class="kpi-sub">Bloco 0x0028</span>
-                </div>
-                <div class="card">
-                    <span class="card-title">Fator de Potência Total</span>
-                    <div id="kpi-pfsum" class="kpi-val" style="color:var(--verde)">0.000</div>
-                    <span class="kpi-sub" id="pf-fases">A: -- | B: -- | C: --</span>
-                </div>
-                <div class="card">
-                    <span class="card-title">Frequência da Rede</span>
-                    <div id="kpi-freq" class="kpi-val" style="color:var(--roxo)">60.00 Hz</div>
-                    <span class="kpi-sub">Bloco 0x0032</span>
-                </div>
+              </div>
+
+              <svg class="pipe-svg" viewBox="0 0 210 36">
+                <path d="M 105 0 L 105 24 L 200 24" fill="none" stroke="#334155" stroke-width="7" stroke-linecap="round"/>
+                <path d="M 105 0 L 105 24 L 200 24" fill="none" stroke="#06b6d4" stroke-width="2.5" class="pipe-flow-anim"/>
+                <text x="155" y="16" font-size="8" fill="#94a3b8" text-anchor="middle" font-family="monospace">REDE PRINCIPAL</text>
+              </svg>
             </div>
 
-            <div class="grid-2">
-                <div class="card">
-                    <div class="card-header"><span class="card-title">Potência Ativa (kW) vs Reativa (kvar) vs Aparente (kVA)</span></div>
-                    <div id="chart-pot"></div>
+            <!-- Detalhes Simples -->
+            <div class="tank-details">
+              <div class="detail-box">
+                <div class="detail-label">Capacidade Nominal</div>
+                <div class="detail-value" style="margin-top: 4px;">
+                  36.000 Litros <span class="fixed-badge">36.000 L Fixo</span>
                 </div>
-                <div class="card">
-                    <div class="card-header"><span class="card-title">Qualidade de Energia — Distorção Harmônica Total (THD %)</span></div>
-                    <div class="grid-2" style="margin-top: 15px;">
-                        <div>
-                            <h4 style="color:var(--fase-a); font-size:0.85rem; margin-bottom:10px;">THD Tensão (THDV)</h4>
-                            <p style="margin-bottom:6px;">Fase A: <strong id="thdv1">0.0%</strong></p>
-                            <p style="margin-bottom:6px;">Fase B: <strong id="thdv2">0.0%</strong></p>
-                            <p>Fase C: <strong id="thdv3">0.0%</strong></p>
-                        </div>
-                        <div>
-                            <h4 style="color:var(--fase-b); font-size:0.85rem; margin-bottom:10px;">THD Corrente (THDI)</h4>
-                            <p style="margin-bottom:6px;">Fase A: <strong id="thdi1">0.0%</strong></p>
-                            <p style="margin-bottom:6px;">Fase B: <strong id="thdi2">0.0%</strong></p>
-                            <p>Fase C: <strong id="thdi3">0.0%</strong></p>
-                        </div>
-                    </div>
-                </div>
+              </div>
+
+              <div class="detail-box">
+                <div class="detail-label">Volume Atual em Litros</div>
+                <div id="vol-atual-r1" class="detail-value" style="color: var(--accent-cyan);">-- Litros</div>
+              </div>
+
+              <div class="detail-box">
+                <div class="detail-label">Última Leitura Recebida</div>
+                <div id="time-r1" class="detail-value" style="color: var(--text-primary);">--:--:--</div>
+              </div>
             </div>
-        </section>
+          </div>
+        </div>
 
-        <!-- PÁGINA 3: ENERGIA ACUMULADA & EXPORTAÇÃO CSV / PDF -->
-        <section id="v-energia" class="view">
-            <div class="grid-4" style="margin-bottom: 18px;">
-                <div class="card">
-                    <span class="card-title">Energia Ativa Consumida (EP+)</span>
-                    <div id="kpi-ep-imp" class="kpi-val" style="color:var(--fase-a)">0.00 kWh</div>
-                    <span class="kpi-sub">Registrador 0x0100</span>
+        <!-- RESERVATÓRIO 2: BLOCO ADMINISTRATIVO -->
+        <div class="tank-panel">
+          <div class="tank-panel-header">
+            <div>
+              <div class="tank-title-row">
+                <span id="led-r2" class="tank-led"></span>
+                <h2 class="tank-name">BLOCO ADMINISTRATIVO (R-02)</h2>
+              </div>
+              <div class="topic-pill">Tópico: caixa_agua2/nivel/porcentagem</div>
+            </div>
+            <span id="badge-status-r2" class="level-status-badge">Aguardando</span>
+          </div>
+
+          <div class="tank-body">
+            <!-- Tanque Visual -->
+            <div class="tank-visual-wrapper">
+              <svg class="pipe-svg" viewBox="0 0 210 36">
+                <path d="M 10 12 L 105 12 L 105 36" fill="none" stroke="#334155" stroke-width="7" stroke-linecap="round"/>
+                <path d="M 10 12 L 105 12 L 105 36" fill="none" stroke="#3b82f6" stroke-width="2.5" class="pipe-flow-anim"/>
+                <rect x="44" y="4" width="24" height="16" rx="3" fill="#0f172a" stroke="#3b82f6" stroke-width="1.5"/>
+                <text x="56" y="15" font-size="8" fill="#60a5fa" text-anchor="middle" font-family="monospace">V-02</text>
+              </svg>
+
+              <div class="tank-vessel">
+                <div class="tank-scale">
+                  <span>100%</span>
+                  <span>75%</span>
+                  <span>50%</span>
+                  <span>25%</span>
+                  <span>0%</span>
                 </div>
-                <div class="card">
-                    <span class="card-title">Energia Ativa Gerada (EP-)</span>
-                    <div id="kpi-ep-exp" class="kpi-val" style="color:var(--verde)">0.00 kWh</div>
-                    <span class="kpi-sub">Usina / Gerador</span>
+
+                <div class="critical-line"><span>MIN 20%</span></div>
+
+                <div id="water-r2" class="water-level" style="height: 0%;"></div>
+
+                <div class="tank-readout-overlay">
+                  <div id="pct-r2" class="readout-pct">-- %</div>
+                  <div id="liters-r2" class="readout-liters">-- / 4.000 L</div>
                 </div>
-                <div class="card">
-                    <span class="card-title">Reativa Indutiva (EQ+)</span>
-                    <div id="kpi-eq-imp" class="kpi-val" style="color:var(--fase-b)">0.00 kvarh</div>
-                    <span class="kpi-sub">Consumo Reativo</span>
-                </div>
-                <div class="card">
-                    <span class="card-title">Reativa Capacitiva (EQ-)</span>
-                    <div id="kpi-eq-exp" class="kpi-val" style="color:var(--roxo)">0.00 kvarh</div>
-                    <span class="kpi-sub">Injeção Reativa</span>
-                </div>
+              </div>
+
+              <svg class="pipe-svg" viewBox="0 0 210 36">
+                <path d="M 105 0 L 105 24 L 200 24" fill="none" stroke="#334155" stroke-width="7" stroke-linecap="round"/>
+                <path d="M 105 0 L 105 24 L 200 24" fill="none" stroke="#3b82f6" stroke-width="2.5" class="pipe-flow-anim"/>
+                <text x="155" y="16" font-size="8" fill="#94a3b8" text-anchor="middle" font-family="monospace">REDE ADM</text>
+              </svg>
             </div>
 
-            <div class="filtros-bar">
-                <div class="campo">
-                    <label>Data/Hora Inicial</label>
-                    <input type="datetime-local" id="dt-ini">
+            <!-- Detalhes Simples -->
+            <div class="tank-details">
+              <div class="detail-box">
+                <div class="detail-label">Capacidade Nominal</div>
+                <div class="detail-value" style="margin-top: 4px;">
+                  4.000 Litros <span class="fixed-badge">4.000 L Fixo</span>
                 </div>
-                <div class="campo">
-                    <label>Data/Hora Final</label>
-                    <input type="datetime-local" id="dt-fim">
-                </div>
-                <button class="btn btn-blue" onclick="carregarHistorico()">🔍 Consultar Período</button>
-                <button class="btn btn-green" onclick="baixarCSV()">📥 Exportar CSV (Excel)</button>
-                <button class="btn btn-red" onclick="baixarPDF()">📄 Gerar Relatório PDF</button>
+              </div>
+
+              <div class="detail-box">
+                <div class="detail-label">Volume Atual em Litros</div>
+                <div id="vol-atual-r2" class="detail-value" style="color: #60a5fa;">-- Litros</div>
+              </div>
+
+              <div class="detail-box">
+                <div class="detail-label">Última Leitura Recebida</div>
+                <div id="time-r2" class="detail-value" style="color: var(--text-primary);">--:--:--</div>
+              </div>
             </div>
+          </div>
+        </div>
 
-            <div class="card">
-                <div class="card-header"><span class="card-title">Registros Históricos Armazenados (SQLite Local)</span></div>
-                <div style="max-height: 380px; overflow-y: auto;">
-                    <table>
-                        <thead>
-                            <tr>
-                                <th>Data/Hora</th>
-                                <th>V1 / V2 / V3 (F-N)</th>
-                                <th>V12 / V23 / V31 (F-F)</th>
-                                <th>I1 / I2 / I3 (A)</th>
-                                <th>P Total (kW)</th><th>Q Total (kvar)</th><th>FP</th><th>EP+ (kWh)</th>
-                            </tr>
-                        </thead>
-                        <tbody id="tbody-hist">
-                            <tr><td colspan="8" style="text-align:center; padding:20px; color:var(--text-muted);">Clique em "Consultar Período" para listar os registros gravados.</td></tr>
-                        </tbody>
-                    </table>
-                </div>
-            </div>
-        </section>
-    </main>
+      </div>
+    </section>
 
-    <script>
-        const API_URL = "http://localhost:5000";
-        let registrosFiltrados = [];
-        let modoTensaoGrafico = 'FN'; // 'FN' (220V) ou 'FF' (380V)
-        const bufferGraficos = { v1: [], v2: [], v3: [], v12: [], v23: [], v31: [], i1: [], i2: [], i3: [], psum: [], qsum: [], ssum: [] };
+    <!-- ABA 2: GRÁFICO DE CONSUMO POR HORA -->
+    <section id="panel-consumo" class="tab-panel">
+      <div class="section-card">
+        <div class="section-toolbar">
+          <div>
+            <h2 class="section-title">Consumo Hídrico em Função da Hora (00h - 23h)</h2>
+            <p class="section-desc">Cálculo automático em Litros baseado na redução de volume de cada reservatório por faixa horária</p>
+          </div>
+          <div class="filter-group">
+            <button id="filtro-grafico-todos" class="filter-btn active" onclick="filtrarGrafico('todos')">Todos (64.000 L)</button>
+            <button id="filtro-grafico-r1" class="filter-btn" onclick="filtrarGrafico('r1')">Caixa Principal (60.000 L)</button>
+            <button id="filtro-grafico-r2" class="filter-btn" onclick="filtrarGrafico('r2')">Bloco Administrativo (4.000 L)</button>
+            <button class="btn btn-danger" onclick="zerarConsumoHorario()">Zerar Consumo</button>
+          </div>
+        </div>
 
-        function navegar(id, btn) {
-            document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
-            document.querySelectorAll('.nav-item').forEach(b => b.classList.remove('active'));
-            document.getElementById(id).classList.add('active');
-            btn.classList.add('active');
-            document.getElementById('page-heading').innerText = btn.innerText.replace(/^[^\s]+\s/, '');
+        <div class="chart-stats-bar">
+          <div class="mini-stat">
+            <div class="mini-stat-label">Horário de Pico</div>
+            <div id="stat-pico-hora" class="mini-stat-val">--:00h</div>
+          </div>
+          <div class="mini-stat">
+            <div class="mini-stat-label">Consumo no Pico</div>
+            <div id="stat-pico-litros" class="mini-stat-val">0 L</div>
+          </div>
+          <div class="mini-stat">
+            <div class="mini-stat-label">Consumo Total do Dia</div>
+            <div id="stat-total-dia" class="mini-stat-val">0 L</div>
+          </div>
+        </div>
+
+        <div class="chart-wrapper">
+          <canvas id="graficoConsumo"></canvas>
+        </div>
+      </div>
+    </section>
+
+    <!-- ABA 3: DATALOGGER DE NÍVEL -->
+    <section id="panel-datalogger" class="tab-panel">
+      <div class="section-card">
+        <div class="section-toolbar">
+          <div>
+            <h2 class="section-title">Datalogger Histórico de Nível</h2>
+            <p class="section-desc">Registro automático de todas as leituras recebidas via MQTT (armazenamento local até 500 registros)</p>
+          </div>
+          <div class="filter-group">
+            <select id="filtro-log-caixa" class="form-control" style="width: auto;" onchange="renderizarTabelaLogs()">
+              <option value="TODOS">Todos os Reservatórios</option>
+              <option value="Caixa Principal">Caixa Principal (R-01)</option>
+              <option value="Bloco Administrativo">Bloco Administrativo (R-02)</option>
+            </select>
+            <button class="btn btn-primary" onclick="exportarCSV()">📥 Exportar CSV</button>
+            <button class="btn btn-danger" onclick="limparDatalogger()">🗑️ Limpar Histórico</button>
+          </div>
+        </div>
+
+        <div class="table-container">
+          <table>
+            <thead>
+              <tr>
+                <th>Data / Hora</th>
+                <th>Reservatório</th>
+                <th>Tópico MQTT</th>
+                <th>Nível (%)</th>
+                <th>Volume (L)</th>
+                <th>Variação (%)</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody id="tabela-logs-body">
+              <tr>
+                <td colspan="7" style="text-align: center; color: var(--text-muted); padding: 24px;">
+                  Nenhum registro gravado até o momento.
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- RODAPÉ DE CRÉDITOS -->
+  <footer class="scada-footer">
+    <div>Desenvolvido por <strong>Expedito Reidner</strong></div>
+    <div>Supervisão <strong>Arthuci Francis</strong></div>
+  </footer>
+
+  <!-- MODAL CONFIGURAR BROKER MQTT -->
+  <div id="modal-broker" class="modal-backdrop">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3 class="modal-title">Configurar Broker EMQX Cloud (WSS)</h3>
+        <button class="close-btn" onclick="fecharModalBroker()">&times;</button>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label">URL WebSocket Seguro (wss://)</label>
+        <input id="cfg-mqtt-url" type="text" class="form-control" value="wss://z79f191e.ala.us-east-1.emqxsl.com:8084/mqtt">
+      </div>
+
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label">Usuário</label>
+          <input id="cfg-mqtt-user" type="text" class="form-control" value="reidner">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Senha</label>
+          <input id="cfg-mqtt-pass" type="password" class="form-control" value="Z@baleta2027">
+        </div>
+      </div>
+
+      <div class="form-group" style="background: var(--bg-main); padding: 10px; border-radius: 8px; border: 1px solid var(--border-color); font-size: 0.75rem; font-family: var(--font-mono); color: var(--accent-cyan);">
+        <div style="color: var(--text-secondary); font-family: var(--font-sans); margin-bottom: 4px;">Tópicos Inscritos:</div>
+        <div>1. caixa_agua/nivel/porcentagem</div>
+        <div>2. caixa_agua2/nivel/porcentagem</div>
+      </div>
+
+      <div class="modal-footer">
+        <button class="btn" onclick="fecharModalBroker()">Cancelar</button>
+        <button class="btn btn-primary" onclick="conectarMQTT()">Salvar e Reconectar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- TOAST -->
+  <div id="toast-notificacao" class="toast"></div>
+
+  <script>
+    // =========================================================================
+    // 1. CHAVES DE ARMAZENAMENTO LOCAL (localStorage) E ESTADO INICIAL
+    // =========================================================================
+    const STORAGE = {
+      NIVEL_R1: 'hujb_scada_nivel_r1',
+      NIVEL_R2: 'hujb_scada_nivel_r2',
+      CONSUMO_HORA: 'hujb_scada_consumo_hora',
+      LOGS: 'hujb_scada_logs'
+    };
+
+    const TOPICO_R1 = 'caixa_agua/nivel/porcentagem';
+    const TOPICO_R2 = 'caixa_agua2/nivel/porcentagem';
+    const CAPACIDADE_FIXA_R1 = 36000;
+    const CAPACIDADE_FIXA_R2 = 4000;
+
+    function carregarNumeroSalvo(chave, padrao) {
+      try {
+        const val = localStorage.getItem(chave);
+        if (val === null || val === '') return padrao;
+        const num = parseFloat(val);
+        return isNaN(num) ? padrao : num;
+      } catch (e) {
+        return padrao;
+      }
+    }
+
+    function carregarConsumoSalvo() {
+      try {
+        const raw = localStorage.getItem(STORAGE.CONSUMO_HORA);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && Array.isArray(parsed.r1) && Array.isArray(parsed.r2) && parsed.r1.length === 24) {
+            return parsed;
+          }
         }
+      } catch (e) {}
+      return {
+        r1: new Array(24).fill(0),
+        r2: new Array(24).fill(0)
+      };
+    }
 
-        function mudarModoTensao(modo) {
-            modoTensaoGrafico = modo;
-            document.getElementById('btn-modo-fn').classList.toggle('active', modo === 'FN');
-            document.getElementById('btn-modo-ff').classList.toggle('active', modo === 'FF');
-            atualizarGraficoTensao();
+    function carregarLogsSalvos() {
+      try {
+        const raw = localStorage.getItem(STORAGE.LOGS);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) return parsed;
         }
+      } catch (e) {}
+      return [];
+    }
 
-        function criarGauge(selector, label, cor, maxEscala, un) {
-            const chart = new ApexCharts(document.querySelector(selector), {
-                series: [0],
-                chart: { type: 'radialBar', height: 150, sparkline: { enabled: true } },
-                plotOptions: {
-                    radialBar: {
-                        startAngle: -135, endAngle: 135,
-                        hollow: { size: '64%' },
-                        track: { background: '#1e293b' },
-                        dataLabels: {
-                            name: { show: true, color: '#94a3b8', fontSize: '11px', offsetY: -10 },
-                            value: {
-                                color: '#f8fafc', fontSize: '16px', fontWeight: 800, offsetY: 6,
-                                formatter: (pct) => ((pct * maxEscala) / 100).toFixed(1) + ' ' + un
-                            }
-                        }
-                    }
-                },
-                fill: { colors: [cor] },
-                labels: [label]
-            });
-            chart.render();
-            return chart;
+    const estado = {
+      mqttClient: null,
+      simuladorAtivo: false,
+      timerSimulador: null,
+      mensagensRecebidas: 0,
+      filtroGrafico: 'todos',
+      reservatorios: {
+        r1: {
+          nome: 'Caixa Principal',
+          topico: TOPICO_R1,
+          capacidade: CAPACIDADE_FIXA_R1,
+          nivel: carregarNumeroSalvo(STORAGE.NIVEL_R1, null)
+        },
+        r2: {
+          nome: 'Bloco Administrativo',
+          topico: TOPICO_R2,
+          capacidade: CAPACIDADE_FIXA_R2,
+          nivel: carregarNumeroSalvo(STORAGE.NIVEL_R2, null)
         }
+      },
+      consumoHorario: carregarConsumoSalvo(),
+      logs: carregarLogsSalvos()
+    };
 
-        // Gauges Fase-Neutro (Escala 250V)
-        const gV1 = criarGauge('#gauge-v1', 'FASE A (V1)', '#38bdf8', 250, 'V');
-        const gV2 = criarGauge('#gauge-v2', 'FASE B (V2)', '#facc15', 250, 'V');
-        const gV3 = criarGauge('#gauge-v3', 'FASE C (V3)', '#f43f5e', 250, 'V');
+    let chartInstance = null;
 
-        // Gauges Fase-Fase (Escala 420V)
-        const gV12 = criarGauge('#gauge-v12', 'LINHA AB (V12)', '#38bdf8', 420, 'V');
-        const gV23 = criarGauge('#gauge-v23', 'LINHA BC (V23)', '#facc15', 420, 'V');
-        const gV31 = criarGauge('#gauge-v31', 'LINHA CA (V31)', '#f43f5e', 420, 'V');
+    // =========================================================================
+    // 2. INICIALIZAÇÃO AO CARREGAR A PÁGINA
+    // =========================================================================
+    window.addEventListener('DOMContentLoaded', () => {
+      inicializarGrafico();
 
-        // Gauges Corrente (Escala 100A)
-        const aI1 = criarGauge('#arc-i1', 'FASE A', '#38bdf8', 100, 'A');
-        const aI2 = criarGauge('#arc-i2', 'FASE B', '#facc15', 100, 'A');
-        const aI3 = criarGauge('#arc-i3', 'FASE C', '#f43f5e', 100, 'A');
+      // Restaura últimos níveis salvos na interface sem gerar duplicidade no log
+      if (estado.reservatorios.r1.nivel !== null) {
+        atualizarInterfaceTanque('r1', estado.reservatorios.r1.nivel, false);
+      } else {
+        document.getElementById('liters-r1').textContent = '-- / 60.000 L';
+      }
 
-        function criarLinha(selector, nomes, cores) {
-            const chart = new ApexCharts(document.querySelector(selector), {
-                series: nomes.map(n => ({ name: n, data: [] })),
-                chart: { type: 'line', height: 195, background: 'transparent', animations: { enabled: false }, toolbar: { show: false } },
-                colors: cores,
-                stroke: { width: 2, curve: 'smooth' },
-                theme: { mode: 'dark' },
-                grid: { borderColor: '#1e293b' },
-                xaxis: { labels: { show: false } },
-                yaxis: { labels: { style: { colors: '#94a3b8' } } },
-                legend: { show: false }
-            });
-            chart.render();
-            return chart;
-        }
+      if (estado.reservatorios.r2.nivel !== null) {
+        atualizarInterfaceTanque('r2', estado.reservatorios.r2.nivel, false);
+      } else {
+        document.getElementById('liters-r2').textContent = '-- / 4.000 L';
+      }
 
-        const chartV = criarLinha('#chart-v', ['L1', 'L2', 'L3'], ['#38bdf8', '#facc15', '#f43f5e']);
-        const chartI = criarLinha('#chart-i', ['Fase A', 'Fase B', 'Fase C'], ['#38bdf8', '#facc15', '#f43f5e']);
-        const chartPot = criarLinha('#chart-pot', ['Ativa (kW)', 'Reativa (kvar)', 'Aparente (kVA)'], ['#10b981', '#facc15', '#38bdf8']);
+      renderizarTabelaLogs();
 
-        function atualizarGraficoTensao() {
-            if (modoTensaoGrafico === 'FN') {
-                chartV.updateSeries([
-                    { name: 'Fase A (V1)', data: bufferGraficos.v1 },
-                    { name: 'Fase B (V2)', data: bufferGraficos.v2 },
-                    { name: 'Fase C (V3)', data: bufferGraficos.v3 }
-                ]);
-            } else {
-                chartV.updateSeries([
-                    { name: 'Linha AB (V12)', data: bufferGraficos.v12 },
-                    { name: 'Linha BC (V23)', data: bufferGraficos.v23 },
-                    { name: 'Linha CA (V31)', data: bufferGraficos.v31 }
-                ]);
+      // Conecta automaticamente ao EMQX Cloud via WSS
+      conectarMQTT();
+    });
+
+    // =========================================================================
+    // 3. NAVEGAÇÃO E NOTIFICAÇÕES
+    // =========================================================================
+    function trocarAba(aba) {
+      document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('active'));
+      document.querySelectorAll('.tab-panel').forEach(panel => panel.classList.remove('active'));
+
+      document.getElementById('tab-btn-' + aba).classList.add('active');
+      document.getElementById('panel-' + aba).classList.add('active');
+
+      if (aba === 'consumo' && chartInstance) {
+        chartInstance.resize();
+      }
+    }
+
+    function mostrarToast(mensagem) {
+      const toast = document.getElementById('toast-notificacao');
+      toast.textContent = mensagem;
+      toast.classList.add('show');
+      setTimeout(() => {
+        toast.classList.remove('show');
+      }, 3200);
+    }
+
+    // =========================================================================
+    // 4. CONEXÃO MQTT (EMQX CLOUD VIA WSS)
+    // =========================================================================
+    function abrirModalBroker() {
+      document.getElementById('modal-broker').classList.add('open');
+    }
+
+    function fecharModalBroker() {
+      document.getElementById('modal-broker').classList.remove('open');
+    }
+
+    function setStatusMQTT(status, texto) {
+      const dot = document.getElementById('mqtt-dot');
+      const label = document.getElementById('mqtt-status-text');
+
+      dot.className = 'status-dot';
+      label.className = 'mqtt-info-value';
+
+      if (status === 'connected') {
+        dot.classList.add('connected');
+        label.classList.add('connected');
+      } else if (status === 'disconnected') {
+        dot.classList.add('disconnected');
+        label.classList.add('disconnected');
+      }
+      label.textContent = texto;
+    }
+
+    function conectarMQTT() {
+      fecharModalBroker();
+
+      const url = document.getElementById('cfg-mqtt-url').value.trim();
+      const username = document.getElementById('cfg-mqtt-user').value.trim();
+      const password = document.getElementById('cfg-mqtt-pass').value;
+
+      if (estado.mqttClient) {
+        try {
+          estado.mqttClient.end(true);
+        } catch (e) {}
+      }
+
+      setStatusMQTT('connecting', 'CONECTANDO...');
+
+      try {
+        const clientId = 'scada_hujb_' + Math.random().toString(16).substring(2, 10);
+        const client = mqtt.connect(url, {
+          clientId: clientId,
+          username: username,
+          password: password,
+          clean: true,
+          reconnectPeriod: 3000,
+          connectTimeout: 10000
+        });
+
+        estado.mqttClient = client;
+
+        client.on('connect', () => {
+          setStatusMQTT('connected', 'CONECTADO');
+          client.subscribe([TOPICO_R1, TOPICO_R2], (err) => {
+            if (!err) {
+              mostrarToast('Conectado ao EMQX Cloud e inscrito nos 2 tópicos!');
             }
-        }
+          });
+        });
 
-        async function atualizarDados() {
-            const badge = document.getElementById('conn-status');
-            try {
-                const res = await fetch(`${API_URL}/api/tempo-real`);
-                const data = await res.json();
+        client.on('reconnect', () => {
+          setStatusMQTT('connecting', 'RECONECTANDO...');
+        });
 
-                if (!data.online) {
-                    badge.innerText = "MEDIDOR DESCONECTADO";
-                    badge.classList.remove('online');
-                    return;
-                }
+        client.on('offline', () => {
+          setStatusMQTT('disconnected', 'DESCONECTADO');
+        });
 
-                badge.innerText = "SFERE 720 ONLINE";
-                badge.classList.add('online');
-                document.getElementById('last-update').innerText = `Última leitura: ${data.timestamp} | Rede 220V/380V — Hospital HUJB`;
+        client.on('error', (err) => {
+          console.error('Erro MQTT:', err);
+          setStatusMQTT('disconnected', 'ERRO CONEXÃO');
+        });
 
-                const v = data.instantaneo;
-                const max = data.extremos_hoje.max;
-                const min = data.extremos_hoje.min;
+        client.on('message', (topic, payload) => {
+          const valorTexto = payload.toString().trim();
+          const valorNumerico = parseFloat(valorTexto);
 
-                // Atualiza Gauges Fase-Neutro (220V)
-                gV1.updateSeries([Math.min((v.V1 / 250) * 100, 100)]);
-                gV2.updateSeries([Math.min((v.V2 / 250) * 100, 100)]);
-                gV3.updateSeries([Math.min((v.V3 / 250) * 100, 100)]);
-
-                // Atualiza Gauges Fase-Fase (380V)
-                gV12.updateSeries([Math.min((v.V12 / 420) * 100, 100)]);
-                gV23.updateSeries([Math.min((v.V23 / 420) * 100, 100)]);
-                gV31.updateSeries([Math.min((v.V31 / 420) * 100, 100)]);
-
-                // Atualiza Correntes
-                aI1.updateSeries([Math.min((v.I1 / 100) * 100, 100)]);
-                aI2.updateSeries([Math.min((v.I2 / 100) * 100, 100)]);
-                aI3.updateSeries([Math.min((v.I3 / 100) * 100, 100)]);
-                document.getElementById('kpi-isum').innerText = (v.I1 + v.I2 + v.I3).toFixed(1) + " A";
-
-                // Potências
-                document.getElementById('kpi-p1').innerText = v.P1.toFixed(2);
-                document.getElementById('kpi-p2').innerText = v.P2.toFixed(2);
-                document.getElementById('kpi-p3').innerText = v.P3.toFixed(2);
-                document.getElementById('kpi-psum').innerText = v.Psum.toFixed(2);
-
-                // Página 2
-                document.getElementById('kpi-qsum').innerText = v.Qsum.toFixed(2) + " kvar";
-                document.getElementById('kpi-ssum').innerText = v.Ssum.toFixed(2) + " kVA";
-                document.getElementById('kpi-pfsum').innerText = v.PFsum.toFixed(3);
-                document.getElementById('pf-fases').innerText = `A: ${v.PF1.toFixed(2)} | B: ${v.PF2.toFixed(2)} | C: ${v.PF3.toFixed(2)}`;
-                document.getElementById('kpi-freq').innerText = v.F.toFixed(2) + " Hz";
-
-                const q = data.qualidade;
-                document.getElementById('thdv1').innerText = q.THDV1.toFixed(1) + "%";
-                document.getElementById('thdv2').innerText = q.THDV2.toFixed(1) + "%";
-                document.getElementById('thdv3').innerText = q.THDV3.toFixed(1) + "%";
-                document.getElementById('thdi1').innerText = q.THDI1.toFixed(1) + "%";
-                document.getElementById('thdi2').innerText = q.THDI2.toFixed(1) + "%";
-                document.getElementById('thdi3').innerText = q.THDI3.toFixed(1) + "%";
-
-                // Página 3
-                const en = data.energia;
-                document.getElementById('kpi-ep-imp').innerText = en.EP_imp.toFixed(2) + " kWh";
-                document.getElementById('kpi-ep-exp').innerText = en.EP_exp.toFixed(2) + " kWh";
-                document.getElementById('kpi-eq-imp').innerText = en.EQ_imp.toFixed(2) + " kvarh";
-                document.getElementById('kpi-eq-exp').innerText = en.EQ_exp.toFixed(2) + " kvarh";
-
-                // Tabela Min / Atual / Max (Exibe tanto F-N quanto F-F)
-                document.getElementById('stats-v').innerHTML = `
-                    <tr><td><span class="legenda-cor" style="background:#38bdf8"></span>V1 (Fase A-N)</td><td>${min.V1?.valor ?? '--'} V</td><td><strong>${v.V1.toFixed(1)} V</strong></td><td>${max.V1?.valor ?? '--'} V</td></tr>
-                    <tr><td><span class="legenda-cor" style="background:#facc15"></span>V2 (Fase B-N)</td><td>${min.V2?.valor ?? '--'} V</td><td><strong>${v.V2.toFixed(1)} V</strong></td><td>${max.V2?.valor ?? '--'} V</td></tr>
-                    <tr><td><span class="legenda-cor" style="background:#f43f5e"></span>V3 (Fase C-N)</td><td>${min.V3?.valor ?? '--'} V</td><td><strong>${v.V3.toFixed(1)} V</strong></td><td>${max.V3?.valor ?? '--'} V</td></tr>
-                    <tr><td><span class="legenda-cor" style="background:#38bdf8"></span>V12 (Linha AB)</td><td>${min.V12?.valor ?? '--'} V</td><td><strong>${v.V12.toFixed(1)} V</strong></td><td>${max.V12?.valor ?? '--'} V</td></tr>
-                    <tr><td><span class="legenda-cor" style="background:#facc15"></span>V23 (Linha BC)</td><td>${min.V23?.valor ?? '--'} V</td><td><strong>${v.V23.toFixed(1)} V</strong></td><td>${max.V23?.valor ?? '--'} V</td></tr>
-                    <tr><td><span class="legenda-cor" style="background:#f43f5e"></span>V31 (Linha CA)</td><td>${min.V31?.valor ?? '--'} V</td><td><strong>${v.V31.toFixed(1)} V</strong></td><td>${max.V31?.valor ?? '--'} V</td></tr>
-                `;
-                document.getElementById('stats-i').innerHTML = `
-                    <tr><td><span class="legenda-cor" style="background:#38bdf8"></span>Corrente Fase A</td><td>${min.I1?.valor ?? '--'} A</td><td><strong>${v.I1.toFixed(2)} A</strong></td><td>${max.I1?.valor ?? '--'} A</td></tr>
-                    <tr><td><span class="legenda-cor" style="background:#facc15"></span>Corrente Fase B</td><td>${min.I2?.valor ?? '--'} A</td><td><strong>${v.I2.toFixed(2)} A</strong></td><td>${max.I2?.valor ?? '--'} A</td></tr>
-                    <tr><td><span class="legenda-cor" style="background:#f43f5e"></span>Corrente Fase C</td><td>${min.I3?.valor ?? '--'} A</td><td><strong>${v.I3.toFixed(2)} A</strong></td><td>${max.I3?.valor ?? '--'} A</td></tr>
-                `;
-
-                const mapa = {v1:'V1',v2:'V2',v3:'V3',v12:'V12',v23:'V23',v31:'V31',i1:'I1',i2:'I2',i3:'I3',psum:'Psum',qsum:'Qsum',ssum:'Ssum'};
-                Object.keys(mapa).forEach(k => {
-                    bufferGraficos[k].push(v[mapa[k]]);
-                    if (bufferGraficos[k].length > 35) bufferGraficos[k].shift();
-                });
-
-                atualizarGraficoTensao();
-                chartI.updateSeries([{ data: bufferGraficos.i1 }, { data: bufferGraficos.i2 }, { data: bufferGraficos.i3 }]);
-                chartPot.updateSeries([{ data: bufferGraficos.psum }, { data: bufferGraficos.qsum }, { data: bufferGraficos.ssum }]);
-
-                const boxAlarmes = document.getElementById('barra-alarmes');
-                boxAlarmes.innerHTML = data.alarmes.map(a => `<div class="alerta-box">⚠️ [${a.nivel}] ${a.msg}</div>`).join('');
-
-            } catch (err) {
-                badge.innerText = "SERVIDOR PYTHON OFFLINE";
-                badge.classList.remove('online');
+          if (!isNaN(valorNumerico) && valorNumerico >= 0 && valorNumerico <= 100) {
+            if (topic === TOPICO_R1) {
+              processarNovaLeitura('r1', valorNumerico);
+            } else if (topic === TOPICO_R2) {
+              processarNovaLeitura('r2', valorNumerico);
             }
+          }
+        });
+      } catch (erro) {
+        console.error('Falha ao iniciar cliente MQTT:', erro);
+        setStatusMQTT('disconnected', 'URL INVÁLIDA');
+      }
+    }
+
+    // =========================================================================
+    // 5. PROCESSAMENTO DE LEITURAS, CONSUMO HORÁRIO E DATALOGGER
+    // =========================================================================
+    function processarNovaLeitura(id, novoNivel) {
+      const res = estado.reservatorios[id];
+      const nivelAnterior = res.nivel;
+      const nivelArredondado = Math.round(novoNivel * 10) / 10;
+
+      // Calcula variação e consumo em litros se houve queda de nível
+      let variacaoPct = 0;
+      if (nivelAnterior !== null) {
+        variacaoPct = Math.round((nivelArredondado - nivelAnterior) * 10) / 10;
+        if (variacaoPct < 0) {
+          const litrosConsumidos = Math.abs(variacaoPct / 100) * res.capacidade;
+          const horaAtual = new Date().getHours();
+          estado.consumoHorario[id][horaAtual] = Math.round((estado.consumoHorario[id][horaAtual] + litrosConsumidos) * 10) / 10;
+          localStorage.setItem(STORAGE.CONSUMO_HORA, JSON.stringify(estado.consumoHorario));
+          atualizarGrafico();
         }
+      }
 
-        async function carregarHistorico() {
-            const ini = document.getElementById('dt-ini').value.replace('T', ' ') + ':00';
-            const fim = document.getElementById('dt-fim').value.replace('T', ' ') + ':59';
-            const res = await fetch(`${API_URL}/api/historico?inicio=${encodeURIComponent(ini)}&fim=${encodeURIComponent(fim)}`);
-            registrosFiltrados = await res.json();
+      // Atualiza estado e fixa no localStorage
+      res.nivel = nivelArredondado;
+      localStorage.setItem(id === 'r1' ? STORAGE.NIVEL_R1 : STORAGE.NIVEL_R2, nivelArredondado);
 
-            const tbody = document.getElementById('tbody-hist');
-            if (!registrosFiltrados.length) {
-                tbody.innerHTML = '<tr><td colspan="8" style="text-align:center; padding:18px;">Nenhum registro encontrado neste período.</td></tr>';
-                return;
+      // Atualiza visual do tanque
+      atualizarInterfaceTanque(id, nivelArredondado, true);
+
+      // Grava no Datalogger
+      registrarLog(id, res.nome, res.topico, nivelArredondado, res.capacidade, variacaoPct);
+    }
+
+    function atualizarInterfaceTanque(id, nivel, atualizarHorario = true) {
+      const res = estado.reservatorios[id];
+      const litros = Math.round((nivel / 100) * res.capacidade);
+
+      const elWater = document.getElementById('water-' + id);
+      const elPct = document.getElementById('pct-' + id);
+      const elLiters = document.getElementById('liters-' + id);
+      const elVolAtual = document.getElementById('vol-atual-' + id);
+      const elBadge = document.getElementById('badge-status-' + id);
+      const elLed = document.getElementById('led-' + id);
+      const elTime = document.getElementById('time-' + id);
+
+      elWater.style.height = `${nivel}%`;
+      elPct.textContent = `${nivel.toFixed(1)}%`;
+      elLiters.textContent = `${litros.toLocaleString('pt-BR')} / ${res.capacidade.toLocaleString('pt-BR')} L`;
+      elVolAtual.textContent = `${litros.toLocaleString('pt-BR')} Litros`;
+
+      // Cores e alarmes por nível
+      elWater.className = 'water-level';
+      elBadge.className = 'level-status-badge';
+
+      if (nivel <= 20) {
+        elWater.classList.add('critical');
+        elBadge.classList.add('critical');
+        elBadge.textContent = 'NÍVEL CRÍTICO';
+        elLed.style.backgroundColor = 'var(--accent-red)';
+        elLed.style.boxShadow = '0 0 8px var(--accent-red)';
+      } else if (nivel <= 40) {
+        elWater.classList.add('warning');
+        elBadge.classList.add('warning');
+        elBadge.textContent = 'NÍVEL DE ALERTA';
+        elLed.style.backgroundColor = 'var(--accent-amber)';
+        elLed.style.boxShadow = '0 0 8px var(--accent-amber)';
+      } else {
+        elBadge.textContent = 'NÍVEL NORMAL';
+        elLed.style.backgroundColor = 'var(--accent-green)';
+        elLed.style.boxShadow = '0 0 8px var(--accent-green)';
+      }
+
+      if (atualizarHorario) {
+        elTime.textContent = new Date().toLocaleTimeString('pt-BR');
+      }
+    }
+
+    // =========================================================================
+    // 6. GRÁFICO DE CONSUMO POR HORA (CHART.JS)
+    // =========================================================================
+    function inicializarGrafico() {
+      const ctx = document.getElementById('graficoConsumo').getContext('2d');
+      const labelsHoras = Array.from({ length: 24 }, (_, i) => `${String(i).padStart(2, '0')}:00`);
+
+      chartInstance = new Chart(ctx, {
+        type: 'bar',
+        data: {
+          labels: labelsHoras,
+          datasets: [
+            {
+              label: 'Caixa Principal (L)',
+              data: estado.consumoHorario.r1,
+              backgroundColor: 'rgba(6, 182, 212, 0.75)',
+              borderColor: '#06b6d4',
+              borderWidth: 1,
+              borderRadius: 4
+            },
+            {
+              label: 'Bloco Administrativo (L)',
+              data: estado.consumoHorario.r2,
+              backgroundColor: 'rgba(59, 130, 246, 0.75)',
+              borderColor: '#3b82f6',
+              borderWidth: 1,
+              borderRadius: 4
             }
-            tbody.innerHTML = registrosFiltrados.map(r => `
-                <tr>
-                    <td>${r.timestamp}</td>
-                    <td>${r.v1} / ${r.v2} / ${r.v3} V</td>
-                    <td>${r.v12} / ${r.v23} / ${r.v31} V</td>
-                    <td>${r.i1} / ${r.i2} / ${r.i3} A</td>
-                    <td><strong>${r.psum}</strong></td><td>${r.qsum}</td><td>${r.pfsum}</td><td>${r.ep_imp}</td>
-                </tr>
-            `).join('');
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: {
+            mode: 'index',
+            intersect: false
+          },
+          plugins: {
+            legend: {
+              labels: { color: '#cbd5e1', font: { family: 'Segoe UI', size: 12 } }
+            },
+            tooltip: {
+              backgroundColor: '#0f172a',
+              titleColor: '#f8fafc',
+              bodyColor: '#38bdf8',
+              borderColor: '#334155',
+              borderWidth: 1,
+              callbacks: {
+                label: (ctx) => `${ctx.dataset.label}: ${Math.round(ctx.raw).toLocaleString('pt-BR')} L`
+              }
+            }
+          },
+          scales: {
+            x: {
+              grid: { color: 'rgba(51, 65, 85, 0.35)' },
+              ticks: { color: '#94a3b8', font: { family: 'Consolas', size: 11 } }
+            },
+            y: {
+              beginAtZero: true,
+              grid: { color: 'rgba(51, 65, 85, 0.35)' },
+              ticks: {
+                color: '#94a3b8',
+                font: { family: 'Consolas', size: 11 },
+                callback: (val) => val.toLocaleString('pt-BR') + ' L'
+              }
+            }
+          }
         }
+      });
 
-        function baixarCSV() {
-            if (!registrosFiltrados.length) return alert("Consulte um período com dados antes de exportar!");
-            const header = "Data_Hora;V1_FN;V2_FN;V3_FN;V12_FF;V23_FF;V31_FF;I1_A;I2_A;I3_A;Pot_Ativa_kW;Pot_Reativa_kvar;Fator_Potencia;Energia_EP_kWh\n";
-            const rows = registrosFiltrados.map(r =>
-                `${r.timestamp};${r.v1};${r.v2};${r.v3};${r.v12};${r.v23};${r.v31};${r.i1};${r.i2};${r.i3};${r.psum};${r.qsum};${r.pfsum};${r.ep_imp}`
-            ).join("\n");
-            const blob = new Blob(["\uFEFF" + header + rows], { type: "text/csv;charset=utf-8;" });
-            const a = document.createElement("a");
-            a.href = URL.createObjectURL(blob);
-            a.download = `Relatorio_Energia_HUJB_${new Date().toISOString().slice(0,10)}.csv`;
-            a.click();
+      atualizarEstatisticasGrafico();
+    }
+
+    function filtrarGrafico(filtro) {
+      estado.filtroGrafico = filtro;
+      document.querySelectorAll('[id^="filtro-grafico-"]').forEach(b => b.classList.remove('active'));
+      document.getElementById('filtro-grafico-' + filtro).classList.add('active');
+      atualizarGrafico();
+    }
+
+    function atualizarGrafico() {
+      if (!chartInstance) return;
+
+      const f = estado.filtroGrafico;
+      chartInstance.data.datasets[0].hidden = (f === 'r2');
+      chartInstance.data.datasets[1].hidden = (f === 'r1');
+      chartInstance.data.datasets[0].data = estado.consumoHorario.r1;
+      chartInstance.data.datasets[1].data = estado.consumoHorario.r2;
+      chartInstance.update();
+
+      atualizarEstatisticasGrafico();
+    }
+
+    function atualizarEstatisticasGrafico() {
+      const f = estado.filtroGrafico;
+      let picoHora = 0;
+      let picoLitros = 0;
+      let totalDia = 0;
+
+      for (let h = 0; h < 24; h++) {
+        const v1 = (f === 'todos' || f === 'r1') ? estado.consumoHorario.r1[h] : 0;
+        const v2 = (f === 'todos' || f === 'r2') ? estado.consumoHorario.r2[h] : 0;
+        const somaHora = v1 + v2;
+        totalDia += somaHora;
+
+        if (somaHora > picoLitros) {
+          picoLitros = somaHora;
+          picoHora = h;
         }
+      }
 
-        function baixarPDF() {
-            const el = document.getElementById('relatorio-container');
-            html2pdf().set({
-                margin: 6,
-                filename: `Relatorio_SCADA_HUJB_${new Date().toISOString().slice(0,10)}.pdf`,
-                image: { type: 'jpeg', quality: 0.98 },
-                html2canvas: { scale: 2, backgroundColor: '#070b14' },
-                jsPDF: { unit: 'mm', format: 'a4', orientation: 'landscape' }
-            }).from(el).save();
-        }
+      document.getElementById('stat-pico-hora').textContent = picoLitros > 0 ? `${String(picoHora).padStart(2, '0')}:00h` : '--:00h';
+      document.getElementById('stat-pico-litros').textContent = `${Math.round(picoLitros).toLocaleString('pt-BR')} L`;
+      document.getElementById('stat-total-dia').textContent = `${Math.round(totalDia).toLocaleString('pt-BR')} L`;
+    }
 
-        const hoje = new Date().toISOString().slice(0, 10);
-        document.getElementById('dt-ini').value = `${hoje}T00:00`;
-        document.getElementById('dt-fim').value = `${hoje}T23:59`;
+    function zerarConsumoHorario() {
+      estado.consumoHorario = {
+        r1: new Array(24).fill(0),
+        r2: new Array(24).fill(0)
+      };
+      localStorage.setItem(STORAGE.CONSUMO_HORA, JSON.stringify(estado.consumoHorario));
+      atualizarGrafico();
+      mostrarToast('Consumo horário zerado com sucesso.');
+    }
 
-        setInterval(atualizarDados, 2000);
-        atualizarDados();
-    </script>
+    // =========================================================================
+    // 7. DATALOGGER DE NÍVEL E EXPORTAÇÃO CSV
+    // =========================================================================
+    function registrarLog(id, nome, topico, nivel, capacidade, variacao) {
+      const agora = new Date();
+      const volume = Math.round((nivel / 100) * capacidade);
+      let status = 'NORMAL';
+      if (nivel <= 20) status = 'CRÍTICO';
+      else if (nivel <= 40) status = 'ALERTA';
+
+      const registro = {
+        id: id,
+        dataHora: `${agora.toLocaleDateString('pt-BR')} ${agora.toLocaleTimeString('pt-BR')}`,
+        reservatorio: nome,
+        topico: topico,
+        nivel: nivel.toFixed(1),
+        volume: volume,
+        variacao: (variacao > 0 ? '+' : '') + variacao.toFixed(1) + '%',
+        status: status
+      };
+
+      estado.logs.unshift(registro);
+      if (estado.logs.length > 500) {
+        estado.logs.pop();
+      }
+
+      localStorage.setItem(STORAGE.LOGS, JSON.stringify(estado.logs));
+      renderizarTabelaLogs();
+    }
+
+    function renderizarTabelaLogs() {
+      const tbody = document.getElementById('tabela-logs-body');
+      const filtro = document.getElementById('filtro-log-caixa').value;
+      document.getElementById('badge-logs-count').textContent = estado.logs.length;
+
+      const filtrados = filtro === 'TODOS'
+        ? estado.logs
+        : estado.logs.filter(item => item.reservatorio === filtro);
+
+      if (filtrados.length === 0) {
+        tbody.innerHTML = `
+          <tr>
+            <td colspan="7" style="text-align: center; color: var(--text-muted); padding: 24px;">
+              Nenhum registro encontrado para este filtro.
+            </td>
+          </tr>
+        `;
+        return;
+      }
+
+      tbody.innerHTML = filtrados.map(log => {
+        const tagClass = log.id === 'r1' ? 'r1' : 'r2';
+        let statusColor = 'var(--accent-green)';
+        if (log.status === 'CRÍTICO') statusColor = 'var(--accent-red)';
+        else if (log.status === 'ALERTA') statusColor = 'var(--accent-amber)';
+
+        return `
+          <tr>
+            <td>${log.dataHora}</td>
+            <td><span class="log-tag ${tagClass}">${log.reservatorio}</span></td>
+            <td style="color: var(--text-secondary); font-size: 0.75rem;">${log.topico}</td>
+            <td style="font-weight: 700;">${log.nivel}%</td>
+            <td>${Number(log.volume).toLocaleString('pt-BR')} L</td>
+            <td>${log.variacao}</td>
+            <td style="color: ${statusColor}; font-weight: 700;">${log.status}</td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    function exportarCSV() {
+      if (estado.logs.length === 0) {
+        mostrarToast('Não há registros no datalogger para exportar.');
+        return;
+      }
+
+      const cabecalho = ['Data/Hora', 'Reservatorio', 'Topico MQTT', 'Nivel (%)', 'Volume (L)', 'Variacao', 'Status'];
+      const linhas = estado.logs.map(l => [
+        `"${l.dataHora}"`,
+        `"${l.reservatorio}"`,
+        `"${l.topico}"`,
+        `"${l.nivel}"`,
+        `"${l.volume}"`,
+        `"${l.variacao}"`,
+        `"${l.status}"`
+      ].join(';'));
+
+      const csvConteudo = '\uFEFF' + [cabecalho.join(';'), ...linhas].join('\n');
+      const blob = new Blob([csvConteudo], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `datalogger_hujb_${new Date().toISOString().slice(0, 10)}.csv`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+
+      mostrarToast('Arquivo CSV exportado com sucesso!');
+    }
+
+    function limparDatalogger() {
+      estado.logs = [];
+      localStorage.removeItem(STORAGE.LOGS);
+      renderizarTabelaLogs();
+      mostrarToast('Histórico do datalogger limpo.');
+    }
+
+    // =========================================================================
+    // 8. MODO SIMULAÇÃO PARA TESTE LOCAL
+    // =========================================================================
+    function alternarSimulador() {
+      const btn = document.getElementById('btn-simulador');
+      estado.simuladorAtivo = !estado.simuladorAtivo;
+
+      if (estado.simuladorAtivo) {
+        btn.classList.add('active');
+        btn.innerHTML = '<span>⚡ Modo Simulação: ON</span>';
+        mostrarToast('Simulador de telemetria ativado (a cada 3s).');
+
+        if (estado.reservatorios.r1.nivel === null) processarNovaLeitura('r1', 78.5);
+        if (estado.reservatorios.r2.nivel === null) processarNovaLeitura('r2', 64.0);
+
+        estado.timerSimulador = setInterval(() => {
+          const n1 = estado.reservatorios.r1.nivel ?? 75;
+          const n2 = estado.reservatorios.r2.nivel ?? 60;
+
+          const delta1 = (Math.random() * 2.4) - 1.5;
+          const delta2 = (Math.random() * 3.0) - 1.9;
+
+          const novo1 = Math.min(100, Math.max(5, n1 + delta1));
+          const novo2 = Math.min(100, Math.max(5, n2 + delta2));
+
+          processarNovaLeitura('r1', novo1);
+          processarNovaLeitura('r2', novo2);
+        }, 3000);
+      } else {
+        btn.classList.remove('active');
+        btn.innerHTML = '<span>⚡ Modo Simulação: OFF</span>';
+        clearInterval(estado.timerSimulador);
+        mostrarToast('Simulador desativado.');
+      }
+    }
+  </script>
 </body>
 </html>
